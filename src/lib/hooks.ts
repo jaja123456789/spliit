@@ -3,7 +3,7 @@ import { onActiveUserChange, readActiveUser } from '@/lib/active-user'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import useSWR, { Fetcher } from 'swr'
 import {
-  FrankfurterAPIResponse,
+  FrankfurterRateResponse,
   exchangeRateUrl,
   isExchangeRateNeeded,
 } from './currency-rates'
@@ -154,11 +154,17 @@ export function useActiveUser(groupId?: string) {
   return useActiveUserState(groupId) ?? null
 }
 
-const fetcher: Fetcher<FrankfurterAPIResponse> = (url: string) =>
+/**
+ * `null` when Frankfurter has no rate for the pair on that day (404) or does not know a currency
+ * (422). The form words that differently from a request that failed, as it did when v1 answered
+ * such a request with a 200 that left the currency out.
+ */
+const fetcher: Fetcher<FrankfurterRateResponse | null> = (url: string) =>
   fetch(url).then(async (res) => {
+    if (res.status === 404 || res.status === 422) return null
     if (!res.ok)
       throw new TypeError('Unsuccessful response from API', { cause: res })
-    return res.json() as Promise<FrankfurterAPIResponse>
+    return res.json() as Promise<FrankfurterRateResponse>
   })
 
 export function useCurrencyRate(
@@ -170,34 +176,17 @@ export function useCurrencyRate(
   // same helper the server uses, so both paths ask for the same rate.
   const url =
     isExchangeRateNeeded(date, baseCurrency, targetCurrency) &&
-    exchangeRateUrl(date, baseCurrency)
-  const { data, error, isLoading, mutate } = useSWR<FrankfurterAPIResponse>(
-    url,
-    fetcher,
-    { shouldRetryOnError: false, revalidateOnFocus: false },
-  )
-
-  if (data) {
-    let exchangeRate = undefined
-    let sentError = error
-    // Commented as when checking during weekends, the dates won't match
-    // if (!error && data.date !== dateString) {
-    //   // this happens if for example, the requested date is in the future.
-    //   sentError = new RangeError(data.date)
-    // }
-    if (data.rates[targetCurrency]) {
-      exchangeRate = data.rates[targetCurrency]
-    }
-    return {
-      data: exchangeRate,
-      error: sentError,
-      isLoading,
-      refresh: mutate,
-    }
-  }
+    exchangeRateUrl(date, baseCurrency, targetCurrency)
+  const { data, error, isLoading, mutate } =
+    useSWR<FrankfurterRateResponse | null>(url, fetcher, {
+      shouldRetryOnError: false,
+      revalidateOnFocus: false,
+    })
 
   return {
-    data,
+    // The dates of the rate and the expense are not compared: on a weekend or a holiday the rate
+    // is the last one published before it.
+    data: data?.rate || undefined,
     error,
     isLoading,
     refresh: mutate,

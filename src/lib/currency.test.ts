@@ -2,6 +2,7 @@ import {
   Currency,
   defaultCurrencyList,
   getCurrency,
+  normalizeCurrencyCode,
   supportedCurrencyCodes,
 } from './currency'
 import currencyData from './currency-data.json'
@@ -95,6 +96,24 @@ describe('getCurrency', () => {
     expect(unknown.code).toBe('USD')
     expect(typeof unknown.name).toBe('string')
     expect(unknown.name.length).toBeGreaterThan(0)
+  })
+})
+
+// The lek has no ECB rate, so it was missing while the currency list followed Frankfurter v1.
+describe('Albanian lek', () => {
+  it('is a supported currency, written without decimals', () => {
+    const lek = getCurrency('ALL', 'en-US')
+    expect(lek.code).toBe('ALL')
+    expect(lek.name).toBe('Albanian Lek')
+    expect(lek.symbol_native).toBe('Lek')
+    expect(lek.decimal_digits).toBe(0)
+  })
+
+  // A scanned receipt's currency goes through this; an unknown code read as the group's own.
+  it('is kept when a scanned receipt names it', () => {
+    expect(normalizeCurrencyCode(' all ')).toBe('ALL')
+    expect(normalizeCurrencyCode('MYR')).toBe('MYR')
+    expect(normalizeCurrencyCode('XXX')).toBeUndefined()
   })
 })
 
