@@ -605,12 +605,22 @@ export function ExpenseForm({
   // items, one forcing the split mode — which meant two writers racing to define what "itemised"
   // means. Itemising is implemented as BY_AMOUNT over the per-person item totals; that is an
   // implementation detail of the mode, so it is set in the same place the mode is.
+  //
+  // The lines are cleared only when the form *leaves* itemised mode, never on mount. On mount
+  // there is nothing to clear: `isItemized` starts from whether there are lines. And a scanned
+  // receipt is poured in by an effect declared above this one, in the same commit, before its
+  // `setIsItemized(true)` has rendered. Clearing on mount ran here with the stale `false` and wiped
+  // the nine lines the reset had just written. Only fields that were registered came back from the
+  // reset's default values: who shares each line, plus the name and price of the one open line.
+  // Every other line arrived blank, and the blank lines then failed validation and blocked saving.
+  const wasItemized = useRef(isItemized)
   useEffect(() => {
     if (isItemized) {
       form.setValue('splitMode', 'BY_AMOUNT', { shouldValidate: true })
-    } else {
+    } else if (wasItemized.current) {
       form.setValue('items', [])
     }
+    wasItemized.current = isItemized
   }, [isItemized, form])
 
   /**

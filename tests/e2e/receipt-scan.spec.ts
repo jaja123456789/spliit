@@ -116,6 +116,75 @@ test.describe('Scanning a receipt', () => {
     await expect(rows.filter({ hasText: /not shared/i })).toHaveCount(0)
   })
 
+  test('scanned lines keep their names and prices, and the expense saves', async ({
+    page,
+  }) => {
+    // Every line but the open one used to arrive blank and at 0. An effect cleared the lines on
+    // mount, straight after the receipt was poured in, and the blank lines then failed validation,
+    // so Create did nothing. Neither test above looks at a line's name or price, or saves.
+    await page.goto('/groups')
+    // In euros, like the receipt, so saving needs no exchange rate from the network.
+    const groupId = await createGroupViaAPI(
+      page,
+      `scan save ${randomId(4)}`,
+      ['Alice', 'Bob'],
+      'EUR',
+    )
+    await navigateToGroup(page, groupId)
+
+    await openScannerWithAPage(page)
+    await page.getByRole('button', { name: /analyze receipt/i }).click()
+    await expect(page.getByText('Check what was read')).toBeVisible({
+      timeout: 30_000,
+    })
+    await page.getByRole('button', { name: /^continue$/i }).click()
+    await page.waitForURL(/fromReceipt=true/)
+
+    // Closed lines are printed text; the newest line is open, its name in an input.
+    const rows = page.locator('[data-testid^="item-row-"]')
+    await expect(rows).toHaveCount(9)
+    await expect(rows.nth(0)).toContainText('Gambas ao alhinho')
+    await expect(rows.nth(0)).toContainText('18.50')
+    await expect(rows.nth(3)).toContainText('Vinho verde')
+    await expect(rows.nth(7)).toContainText('1.40')
+
+    // The lines come to 71.80 of an 87.40 total. Saving waits until the 15.60 of tax and service
+    // is on lines too, as the review screen said it would be.
+    await page.getByRole('button', { name: 'In proportion' }).click()
+    await page.getByRole('button', { name: 'Create' }).click()
+    await page.waitForURL(/\/groups\/[^/]+(\/expenses)?$/)
+
+    const stored = await page.evaluate(async (groupId) => {
+      const call = async (path: string, input: unknown) => {
+        const query = encodeURIComponent(JSON.stringify({ json: input }))
+        const res = await fetch(`/api/trpc/${path}?input=${query}`)
+        return (await res.json()).result.data.json
+      }
+      const { expenses } = await call('groups.expenses.list', { groupId })
+      const { expense } = await call('groups.expenses.get', {
+        groupId,
+        expenseId: expenses[0].id,
+      })
+      return expense
+    }, groupId)
+    expect(stored.amount).toBe(8740)
+    const lines: [string, number][] = stored.items.map(
+      (item: { name: string; price: number }) => [item.name, item.price],
+    )
+    expect(lines.reduce((sum, [, price]) => sum + price, 0)).toBe(8740)
+    expect(lines.slice(0, 9)).toEqual([
+      ['Gambas ao alhinho', 1850],
+      ['Presa de porco preto', 1600],
+      ['Presa de porco preto', 1600],
+      ['Vinho verde', 1400],
+      ['Pao e manteiga', 150],
+      ['Pao e manteiga', 150],
+      ['Pao e manteiga', 150],
+      ['Cafe', 140],
+      ['Cafe', 140],
+    ])
+  })
+
   test('a failed read keeps the photos and offers to carry on by hand', async ({
     page,
   }) => {

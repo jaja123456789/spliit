@@ -514,13 +514,14 @@ export function ItemizationBuilder({
 
                             This used to be wrapped in `{inlineMarks && …}`, which meant that on a
                             phone — and on any desktop group of more than six — nothing ever
-                            registered `items.N.participantIds` with the form. React Hook Form prunes
-                            keys it has no registered field for when a field array is rebuilt, so an
-                            expense arriving through `form.reset` lost the assignment on exactly those
-                            layouts: a scanned receipt landed with every line marked "not shared", and
-                            the same nine lines came through fully shared at 1280px. Registering the
-                            field unconditionally is what keeps the value; whether the marks are drawn
-                            is a separate question, answered inside. */}
+                            registered `items.N.participantIds` with the form. A scanned receipt's
+                            lines were wiped straight after `form.reset` by the itemised effect in
+                            expense-form.tsx, and only registered fields came back from the reset's
+                            default values. So on exactly those layouts every line was marked "not
+                            shared", while the same nine lines came through fully shared at 1280px.
+                            Registering the field everywhere only hid the wipe, which is fixed at its
+                            source now; the field stays registered on every row anyway. Whether the
+                            marks are drawn is a separate question, answered inside. */}
                         <FormField
                           control={control}
                           name={`items.${index}.price`}
