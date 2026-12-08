@@ -441,6 +441,9 @@
     "custom": {
       "heading": "カスタム"
     },
+    "suggested": {
+      "heading": "おすすめ"
+    },
     "common": {
       "heading": "一般的なもの"
     },

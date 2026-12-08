@@ -1219,13 +1219,16 @@ export async function getGroupExpenseCount(groupId: string) {
 
 /**
  * What the expense filters can offer for a group: the months that have expenses, newest first,
- * and the categories in use, most used first — each with how many expenses it holds.
+ * and the categories in use, most used first — each with how many expenses it holds. Also the
+ * currencies expenses were entered in besides the group's own, most used first, which is what the
+ * currency picker suggests: a group's history says more about its next expense than a fixed list
+ * of "common" currencies did.
  *
  * A plain read, like `getBalancesForGroups`: it only furnishes a menu, so a recurring expense not
  * yet materialised can wait for the list to do that.
  */
 export async function getGroupExpenseFacets(groupId: string) {
-  const [days, categories] = await Promise.all([
+  const [days, categories, currencies] = await Promise.all([
     prisma.expense.groupBy({
       by: ['expenseDate'],
       where: { groupId },
@@ -1235,6 +1238,13 @@ export async function getGroupExpenseFacets(groupId: string) {
       by: ['categoryId'],
       where: { groupId },
       _count: { _all: true },
+    }),
+    // An expense in the group's own currency stores no original currency, so only the others.
+    prisma.expense.groupBy({
+      by: ['originalCurrency'],
+      where: { groupId, originalCurrency: { not: null } },
+      _count: { _all: true },
+      _max: { expenseDate: true },
     }),
   ])
 
@@ -1252,6 +1262,19 @@ export async function getGroupExpenseFacets(groupId: string) {
     categories: categories
       .map((row) => ({ id: row.categoryId, count: row._count._all }))
       .sort((a, b) => b.count - a.count || a.id - b.id),
+    // Most used first; a tie goes to the one used last, then by code.
+    currencies: currencies
+      .filter((row) => !!row.originalCurrency)
+      .map((row) => ({
+        code: row.originalCurrency!,
+        count: row._count._all,
+        last: row._max.expenseDate?.getTime() ?? 0,
+      }))
+      .sort(
+        (a, b) =>
+          b.count - a.count || b.last - a.last || a.code.localeCompare(b.code),
+      )
+      .map(({ code, count }) => ({ code, count })),
   }
 }
 

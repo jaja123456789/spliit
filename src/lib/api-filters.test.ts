@@ -28,6 +28,7 @@ describe('narrowing a group’s expenses', () => {
       categoryId = 0,
       notes,
       originalAmount,
+      originalCurrency,
       isReimbursement = false,
     }: {
       payer?: string
@@ -35,6 +36,7 @@ describe('narrowing a group’s expenses', () => {
       categoryId?: number
       notes?: string
       originalAmount?: number
+      originalCurrency?: string
       isReimbursement?: boolean
     } = {},
   ) =>
@@ -46,7 +48,8 @@ describe('narrowing a group’s expenses', () => {
         amount,
         notes,
         originalAmount,
-        originalCurrency: originalAmount ? 'USD' : undefined,
+        originalCurrency:
+          originalCurrency ?? (originalAmount ? 'USD' : undefined),
         expenseDate: new Date(date),
         categoryId,
         isReimbursement,
@@ -218,6 +221,25 @@ describe('narrowing a group’s expenses', () => {
         { id: 0, count: 2 },
         { id: 9, count: 2 },
       ],
+      // All four were in the group's own currency.
+      currencies: [],
     })
+  })
+
+  it('offers the currencies expenses were entered in, most used first', async () => {
+    const abroad = (title: string, code: string, date: string) =>
+      expense(title, 100, { originalAmount: 100, originalCurrency: code, date })
+    await abroad('Byrek', 'ALL', '2026-10-01')
+    await abroad('Raki', 'ALL', '2026-10-02')
+    await abroad('Taxi', 'USD', '2026-09-01')
+    await abroad('Burek', 'BAM', '2026-10-05')
+    await expense('At home', 100)
+
+    expect((await getGroupExpenseFacets(groupId)).currencies).toEqual([
+      { code: 'ALL', count: 2 },
+      // One each: the one used last comes first.
+      { code: 'BAM', count: 1 },
+      { code: 'USD', count: 1 },
+    ])
   })
 })

@@ -260,6 +260,9 @@
     },
     "search": "Cari mata uang...",
     "noCurrency": "Tidak ada mata uang yang ditemukan.",
+    "suggested": {
+      "heading": "Disarankan"
+    },
     "common": {
       "heading": "Paling umum"
     },

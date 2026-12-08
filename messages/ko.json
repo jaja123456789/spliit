@@ -378,6 +378,9 @@
   "Currencies": {
     "search": "통화 선택하기...",
     "noCurrency": "통화를 찾을 수 없어요.",
+    "suggested": {
+      "heading": "추천"
+    },
     "common": {
       "heading": "가장 많이 쓰이는"
     },

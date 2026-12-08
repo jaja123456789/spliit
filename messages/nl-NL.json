@@ -448,6 +448,9 @@
     "custom": {
       "heading": "Aangepast"
     },
+    "suggested": {
+      "heading": "Voorgesteld"
+    },
     "common": {
       "heading": "Meest voorkomend"
     },

@@ -6,6 +6,7 @@ import { Form } from '@/components/ui/form'
 import { Locale } from '@/i18n/request'
 import { readActiveUser } from '@/lib/active-user'
 import { getCurrency, normalizeCurrencyCode } from '@/lib/currency'
+import { rememberRecentCurrency } from '@/lib/currency-suggestions'
 import {
   clearExpenseDraft,
   createDraftScope,
@@ -823,6 +824,8 @@ export function ExpenseForm({
       return
     }
     clearExpenseDraft(draftScope)
+    // Offered first by the currency picker from now on, in every group on this device.
+    if (values.originalCurrency) rememberRecentCurrency(values.originalCurrency)
   }
 
   return (

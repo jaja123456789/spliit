@@ -36,6 +36,11 @@ type Props = {
    * makes no sense there.
    */
   renderTrigger?: (currency: Currency) => React.ReactNode
+  /**
+   * Codes to offer first, in this order, under "Suggested" — in place of the fixed "Most common"
+   * five, which had nothing to do with the group. See `suggestedCurrencyCodes`.
+   */
+  suggestedCodes?: string[]
   /** Passed to the default trigger, so a form label can point at it (`FormControl` sets these). */
   id?: string
   'aria-describedby'?: string
@@ -48,6 +53,7 @@ export function CurrencySelector({
   defaultValue,
   isLoading,
   renderTrigger,
+  suggestedCodes,
   ...triggerProps
 }: Props) {
   const [open, setOpen] = useState(false)
@@ -81,6 +87,7 @@ export function CurrencySelector({
         <PopoverContent className="p-0" align="start">
           <CurrencyCommand
             currencies={currencies}
+            suggestedCodes={suggestedCodes}
             onValueChange={(code) => {
               setValue(code)
               onValueChange(code)
@@ -108,6 +115,7 @@ export function CurrencySelector({
         <DrawerTitle className="sr-only">Select Currency</DrawerTitle>
         <CurrencyCommand
           currencies={currencies}
+          suggestedCodes={suggestedCodes}
           onValueChange={(id) => {
             setValue(id)
             onValueChange(id)
@@ -121,9 +129,11 @@ export function CurrencySelector({
 
 function CurrencyCommand({
   currencies,
+  suggestedCodes,
   onValueChange,
 }: {
   currencies: Currency[]
+  suggestedCodes?: string[]
   onValueChange: (currencyId: Currency['code']) => void
 }) {
   const currencyGroup = (currency: Currency) => {
@@ -140,15 +150,22 @@ function CurrencyCommand({
     }
   }
   const t = useTranslations('Currencies')
-  const currenciesByGroup = currencies.reduce<Record<string, Currency[]>>(
-    (acc, currency) => ({
-      ...acc,
-      [currencyGroup(currency)]: (acc[currencyGroup(currency)] ?? []).concat([
-        currency,
-      ]),
-    }),
-    {},
+  const suggested = (suggestedCodes ?? []).flatMap(
+    (code) => currencies.find((currency) => currency.code === code) ?? [],
   )
+  // Suggested first, in their own order; then the rest as before, without the ones above.
+  const currenciesByGroup = currencies
+    .filter((currency) => !suggested.includes(currency))
+    .reduce<Record<string, Currency[]>>(
+      (acc, currency) => {
+        const group =
+          suggested.length > 0 && currencyGroup(currency) === 'common'
+            ? 'other'
+            : currencyGroup(currency)
+        return { ...acc, [group]: (acc[group] ?? []).concat([currency]) }
+      },
+      suggested.length > 0 ? { suggested } : {},
+    )
 
   return (
     <Command>

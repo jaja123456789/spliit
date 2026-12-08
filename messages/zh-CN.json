@@ -433,6 +433,9 @@
     "custom": {
       "heading": "自定义"
     },
+    "suggested": {
+      "heading": "推荐"
+    },
     "common": {
       "heading": "最常用"
     },

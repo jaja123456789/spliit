@@ -449,6 +449,9 @@
     "custom": {
       "heading": "Personnalisée"
     },
+    "suggested": {
+      "heading": "Suggérées"
+    },
     "common": {
       "heading": "Les plus courantes"
     },

@@ -10,9 +10,18 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Locale } from '@/i18n/request'
-import { Currency, defaultCurrencyList } from '@/lib/currency'
+import {
+  Currency,
+  defaultCurrencyList,
+  supportedCurrencyCodes,
+} from '@/lib/currency'
+import {
+  readRecentCurrencies,
+  suggestedCurrencyCodes,
+} from '@/lib/currency-suggestions'
 import { ExpenseFormValues } from '@/lib/schemas'
 import { formatCurrency } from '@/lib/utils'
+import { trpc } from '@/trpc/client'
 import { AppRouterOutput } from '@/trpc/routers/_app'
 import { ChevronDown } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
@@ -21,6 +30,8 @@ import { UseFormReturn } from 'react-hook-form'
 type Group = NonNullable<AppRouterOutput['groups']['get']['group']>
 type Form = UseFormReturn<ExpenseFormValues>
 type Wording = 'Expense' | 'Income'
+
+const AVAILABLE_CODES: ReadonlySet<string> = new Set(supportedCurrencyCodes)
 
 /** How much: the currency, the figure, and what it comes to in the group's currency. */
 export function AmountField({
@@ -54,6 +65,20 @@ export function AmountField({
 }) {
   const t = useTranslations('ExpenseForm')
   const locale = useLocale() as Locale
+  // The currencies this group's expenses were entered in. The same query the expense list's
+  // filters make, so it is usually in the cache already.
+  const { data: facets } = trpc.groups.expenses.facets.useQuery(
+    { groupId: group.id },
+    { enabled: conversionAvailable },
+  )
+  // Read from local storage on each render, which is only on the client: the list it feeds is
+  // drawn when the picker opens.
+  const suggestedCodes = suggestedCurrencyCodes({
+    groupCurrency: group.currencyCode,
+    usedInGroup: facets?.currencies.map((currency) => currency.code) ?? [],
+    recent: readRecentCurrencies(),
+    available: AVAILABLE_CODES,
+  })
 
   return (
     <FormField
@@ -85,6 +110,7 @@ export function AmountField({
                   render={({ field: currencyField }) => (
                     <CurrencySelector
                       currencies={defaultCurrencyList(locale, '')}
+                      suggestedCodes={suggestedCodes}
                       defaultValue={currencyField.value ?? ''}
                       isLoading={false}
                       onValueChange={currencyField.onChange}

@@ -452,6 +452,9 @@
     "custom": {
       "heading": "Benutzerdefinierte"
     },
+    "suggested": {
+      "heading": "Vorschläge"
+    },
     "common": {
       "heading": "Geläufigste"
     }
