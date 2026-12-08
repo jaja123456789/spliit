@@ -114,7 +114,7 @@ export async function extractExpenseInformationFromImage(
       - "Burger  3  $12.00"   -> name: "Burger", quantity: 3, unitPrice: 4.00, price: 12.00
 
       Do NOT collapse multiple identical items into one - keep each line as-is from the receipt.
-      Do NOT skip items even if they look like discounts, taxes, or fees (unless they are the Total line).
+      Do NOT skip items even if they look like discounts, taxes, or fees (unless they are the Total line). A Subtotal line is not an item: it repeats the lines above it, so leave it out.
 
       ### Other Fields
       - Date: format as YYYY-MM-DD. If not found, omit.
@@ -128,9 +128,11 @@ export async function extractExpenseInformationFromImage(
       parseReceiptJson(await extractWithGemini(images, prompt)),
     )
   } catch (error) {
-    if (isGeminiRateLimitError(error)) {
+    if (isGeminiUnavailable(error)) {
       console.warn(
-        'Gemini receipt extraction hit a rate limit; falling back to OpenRouter.',
+        `Gemini receipt extraction is unavailable (${describeGeminiFailure(
+          error,
+        )}); falling back to OpenRouter.`,
       )
 
       try {
@@ -221,6 +223,10 @@ async function extractWithOpenRouter(images: ReceiptImage[], prompt: string) {
   const openai = new OpenAI({
     baseURL: 'https://openrouter.ai/api/v1',
     apiKey: env.OPENROUTER_API_KEY,
+    // The platform's fetch, looked up when called. Left to itself this SDK version brings its own
+    // HTTP client on Node, which the e2e preload cannot see — so a test reaching this fallback
+    // went to the real openrouter.ai while the stub believed it was blocking it.
+    fetch: (url, init) => globalThis.fetch(url as string, init as RequestInit),
   })
 
   const openAIPrompt = `${prompt} \n\nRespond strictly in valid JSON format matching this schema: ${JSON.stringify(
@@ -258,8 +264,22 @@ async function extractWithOpenRouter(images: ReceiptImage[], prompt: string) {
   return rawContent
 }
 
-function isGeminiRateLimitError(error: unknown) {
-  return error instanceof GeminiHttpError && error.status === 429
+/**
+ * Gemini could not answer now, as opposed to refusing the request: out of quota (429), busy or
+ * failing on its side (5xx — "This model is currently experiencing high demand" is a 503), or not
+ * reached at all. OpenRouter is asked instead. A request Gemini refuses — a bad key, an image it
+ * will not take — fails as it is: OpenRouter would not fix it, and the error says what is wrong.
+ */
+function isGeminiUnavailable(error: unknown) {
+  if (error instanceof GeminiHttpError) {
+    return error.status === 429 || error.status >= 500
+  }
+  // What `fetch` throws when the request never got an answer: no network, DNS, a reset.
+  return error instanceof TypeError
+}
+
+function describeGeminiFailure(error: unknown) {
+  return error instanceof GeminiHttpError ? `HTTP ${error.status}` : 'no answer'
 }
 
 function parseReceiptJson(rawContent: string) {

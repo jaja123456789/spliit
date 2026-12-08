@@ -167,13 +167,65 @@ describe('extractExpenseInformationFromImage', () => {
     expect(result.items).toEqual([{ name: 'Bread', price: 3 }])
     expect(mockOpenRouterCreate).toHaveBeenCalledTimes(1)
     expect(consoleWarnSpy).toHaveBeenCalledWith(
-      'Gemini receipt extraction hit a rate limit; falling back to OpenRouter.',
+      'Gemini receipt extraction is unavailable (HTTP 429); falling back to OpenRouter.',
     )
   })
 
-  it('does not fall back to OpenRouter for non-429 Gemini errors', async () => {
+  it.each([
+    [
+      'is busy (503)',
+      () => createFetchResponse(503, { error: { message: 'high demand' } }),
+    ],
+    [
+      'fails on its side (500)',
+      () => createFetchResponse(500, { error: { message: 'internal' } }),
+    ],
+    [
+      'times out on its side (504)',
+      () => createFetchResponse(504, { error: { message: 'deadline' } }),
+    ],
+  ])('falls back to OpenRouter when Gemini %s', async (_, gemini) => {
+    fetchMock.mockResolvedValueOnce(gemini())
+    mockOpenRouterCreate.mockResolvedValueOnce({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({ amount: 20, title: 'Fallback Market' }),
+          },
+        },
+      ],
+    })
+
+    const { extractExpenseInformationFromImage } = await loadAction()
+    const result = await extractExpenseInformationFromImage([
+      { base64: 'abc123', mimeType: 'image/jpeg' },
+    ])
+
+    expect(result.title).toBe('Fallback Market')
+    expect(mockOpenRouterCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to OpenRouter when Gemini cannot be reached', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'))
+    mockOpenRouterCreate.mockResolvedValueOnce({
+      choices: [{ message: { content: JSON.stringify({ amount: 5 }) } }],
+    })
+
+    const { extractExpenseInformationFromImage } = await loadAction()
+    const result = await extractExpenseInformationFromImage([
+      { base64: 'abc123', mimeType: 'image/jpeg' },
+    ])
+
+    expect(result.amount).toBe(5)
+    expect(consoleWarnSpy).toHaveBeenCalledWith(
+      'Gemini receipt extraction is unavailable (no answer); falling back to OpenRouter.',
+    )
+  })
+
+  it('does not fall back to OpenRouter for a request Gemini refuses', async () => {
+    // A bad key or an image Gemini will not take: OpenRouter would not fix it.
     fetchMock.mockResolvedValueOnce(
-      createFetchResponse(500, { error: { message: 'server error' } }),
+      createFetchResponse(400, { error: { message: 'bad request' } }),
     )
 
     const { extractExpenseInformationFromImage } = await loadAction()
@@ -184,6 +236,23 @@ describe('extractExpenseInformationFromImage', () => {
       ]),
     ).rejects.toThrow('Failed to extract information from receipt')
     expect(mockOpenRouterCreate).not.toHaveBeenCalled()
+  })
+
+  it('tells the model a Subtotal line is not an item', async () => {
+    // Flash-Lite read "Subtotal" as a line on a test receipt, 3 times in 3, so the lines came to
+    // 159.20 against a total of 87.40. With this sentence it read the right 7 lines, 4 times in 4.
+    fetchMock.mockResolvedValueOnce(
+      createFetchResponse(200, createGeminiResponse({ amount: 1 })),
+    )
+    const { extractExpenseInformationFromImage } = await loadAction()
+    await extractExpenseInformationFromImage([
+      { base64: 'abc123', mimeType: 'image/jpeg' },
+    ])
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.contents[0].parts[0].text).toContain(
+      'A Subtotal line is not an item: it repeats the lines above it, so leave it out.',
+    )
   })
 
   it('normalizes null receipt amounts to undefined', async () => {
