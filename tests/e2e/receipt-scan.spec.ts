@@ -172,17 +172,27 @@ test.describe('Scanning a receipt', () => {
       (item: { name: string; price: number }) => [item.name, item.price],
     )
     expect(lines.reduce((sum, [, price]) => sum + price, 0)).toBe(8740)
-    expect(lines.slice(0, 9)).toEqual([
-      ['Gambas ao alhinho', 1850],
-      ['Presa de porco preto', 1600],
-      ['Presa de porco preto', 1600],
-      ['Vinho verde', 1400],
-      ['Pao e manteiga', 150],
-      ['Pao e manteiga', 150],
-      ['Pao e manteiga', 150],
-      ['Cafe', 140],
-      ['Cafe', 140],
-    ])
+    // In no particular order: items have no position, and the database hands them back as it
+    // likes — under a loaded run the tax-and-service lines came first (2026-12-08).
+    const byName = (a: [string, number], b: [string, number]) =>
+      a[0].localeCompare(b[0]) || a[1] - b[1]
+    expect(
+      lines.filter(([name]) => !name.startsWith('Tax & service')).sort(byName),
+    ).toEqual(
+      (
+        [
+          ['Gambas ao alhinho', 1850],
+          ['Presa de porco preto', 1600],
+          ['Presa de porco preto', 1600],
+          ['Vinho verde', 1400],
+          ['Pao e manteiga', 150],
+          ['Pao e manteiga', 150],
+          ['Pao e manteiga', 150],
+          ['Cafe', 140],
+          ['Cafe', 140],
+        ] as [string, number][]
+      ).sort(byName),
+    )
   })
 
   test('a failed read keeps the photos and offers to carry on by hand', async ({
