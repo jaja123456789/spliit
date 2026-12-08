@@ -2,7 +2,6 @@
 
 import { CategoryIcon } from '@/app/groups/[groupId]/expenses/category-icon'
 import { CategorySelector } from '@/components/category-selector'
-import { extractCategoryFromTitle } from '@/components/expense-form-actions'
 import {
   FormControl,
   FormField,
@@ -14,9 +13,9 @@ import { ExpenseFormValues } from '@/lib/schemas'
 import { AppRouterOutput } from '@/trpc/routers/_app'
 import { ChevronDown, Loader2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useRef, useState } from 'react'
 import { UseFormReturn, useWatch } from 'react-hook-form'
 import { TitleTextarea } from './title-textarea'
+import { CategoryGuess } from './use-category-guess'
 
 type Group = NonNullable<AppRouterOutput['groups']['get']['group']>
 type Form = UseFormReturn<ExpenseFormValues>
@@ -27,18 +26,17 @@ export function TitleField({
   form,
   categories,
   sExpense,
-  enableCategoryExtract,
+  categoryGuess,
 }: {
   form: Form
   categories: AppRouterOutput['categories']['list']['categories']
   sExpense: Wording
-  enableCategoryExtract: boolean
+  categoryGuess: CategoryGuess
 }) {
   const t = useTranslations('ExpenseForm')
   // The category trigger is an icon; its name has to come from the Categories namespace.
   const tCategories = useTranslations('Categories')
-  const [isCategoryLoading, setCategoryLoading] = useState(false)
-  const lastExtractedTitleRef = useRef<string | null>(null)
+  const isCategoryLoading = categoryGuess.isLoading
   // The category's *name*, for the label row above the title field. The icon in the trigger says
   // which one is selected only to someone who already knows the icon set; on a phone it is a
   // 20px glyph in a grey square, and there was nothing anywhere on the form that spelled it out.
@@ -68,7 +66,15 @@ export function TitleField({
                 <CategorySelector
                   categories={categories}
                   defaultValue={categoryField.value}
-                  onValueChange={categoryField.onChange}
+                  onValueChange={(categoryId) => {
+                    // The selector also reports a value set from outside — a guess landing, a
+                    // receipt — which is the form's own value coming back. Only a different one
+                    // is somebody choosing.
+                    if (categoryId !== Number(form.getValues('category'))) {
+                      categoryGuess.state.picked()
+                    }
+                    categoryField.onChange(categoryId)
+                  }}
                   isLoading={isCategoryLoading}
                   renderTrigger={(category) => (
                     <button
@@ -103,29 +109,17 @@ export function TitleField({
                   placeholder={t(`${sExpense}.TitleField.placeholder`)}
                   className="block w-full border-0 bg-transparent px-1 py-0 text-2xl font-bold leading-tight shadow-none outline-none placeholder:text-xl placeholder:font-normal placeholder:text-subtle-foreground focus-visible:ring-0"
                   {...field}
-                  onBlur={async () => {
+                  onChange={(event) => {
+                    field.onChange(event)
+                    categoryGuess.state.typed(event.target.value)
+                  }}
+                  onBlur={() => {
                     field.onBlur()
-                    // Guessing the category costs a round trip to a model, so it
-                    // should happen when there is a new title to guess from and not
-                    // merely whenever the field loses focus: clicking into the amount
-                    // and back used to re-ask about a title nobody had touched.
-                    const title = field.value?.trim() ?? ''
-                    if (
-                      !enableCategoryExtract ||
-                      !title ||
-                      title === lastExtractedTitleRef.current
-                    ) {
-                      return
-                    }
-                    lastExtractedTitleRef.current = title
-                    setCategoryLoading(true)
-                    try {
-                      const { categoryId } =
-                        await extractCategoryFromTitle(title)
-                      form.setValue('category', categoryId)
-                    } finally {
-                      setCategoryLoading(false)
-                    }
+                    // Guessing the category costs a round trip to a model, so it is asked for a
+                    // title somebody typed, once. Leaving the field is not enough on its own:
+                    // a title filled in from a receipt, a copy or the expense being edited
+                    // already came with its category, and blurring it used to replace that.
+                    void categoryGuess.guessNow()
                   }}
                 />
               </FormControl>

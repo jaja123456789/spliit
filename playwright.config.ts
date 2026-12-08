@@ -88,6 +88,8 @@ export default defineConfig({
       GEMINI_API_KEY: 'stub-key',
       OPENROUTER_API_KEY: 'stub-key',
       NEXT_PUBLIC_ENABLE_RECEIPT_EXTRACT: 'true',
+      // The category guess, answered by the same preload: "General" for every title but one.
+      NEXT_PUBLIC_ENABLE_CATEGORY_EXTRACT: 'true',
     },
     reuseExistingServer: !process.env.CI,
   },

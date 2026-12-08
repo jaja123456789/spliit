@@ -15,6 +15,11 @@ export type OutboxItem = {
   groupId: string
   values: ExpenseFormValues
   participantId?: string
+  /**
+   * Whether the server should guess the category once it has the expense. Offline, the form could
+   * not ask; the guess is made when the expense finally arrives instead.
+   */
+  guessCategory?: boolean
   queuedAt: string
   /** The server's refusal, when it gave one. Such an item is not retried; it can be discarded. */
   error?: string

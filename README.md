@@ -117,11 +117,13 @@ services:
       SMTP_PASS: 'your-key'
       EMAIL_FROM: 'noreply@your-domain.com'
 
-      # --- AI Features (Receipt Scanning) ---
+      # --- AI Features (Receipt Scanning, Category Guessing) ---
       # Gemini is used first. Get a free key at https://aistudio.google.com/
       GEMINI_API_KEY: 'your_gemini_key'
       GEMINI_RECEIPT_MODEL: 'gemini-3.5-flash-lite'
-      # OpenRouter is used as a fallback if Gemini returns a 429 rate-limit error.
+      GEMINI_CATEGORY_MODEL: 'gemini-3.5-flash-lite'
+      # OpenRouter is the fallback whenever Gemini cannot answer: out of quota (429), busy or failing
+      # (5xx), or unreachable. Category guessing needs either key; receipt scanning needs both.
       OPENROUTER_API_KEY: 'your_openrouter_key'
       OPENROUTER_RECEIPT_MODEL: 'openrouter/free'
       OPENROUTER_CATEGORY_MODEL: 'openrouter/free'

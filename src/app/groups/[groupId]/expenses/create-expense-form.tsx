@@ -63,7 +63,7 @@ export function CreateExpenseForm({
       group={group}
       categories={categories}
       template={template}
-      onSubmit={async (expenseFormValues, participantId) => {
+      onSubmit={async (expenseFormValues, participantId, options) => {
         // One id for this form, not one per press: a second tap on Create while the first is
         // still redirecting sends the same expense again, which the server answers with the one it
         // already made. A fresh id each time made two. It is also how the outbox sends it again
@@ -75,6 +75,7 @@ export function CreateExpenseForm({
             groupId,
             values: expenseFormValues,
             participantId,
+            guessCategory: options?.guessCategory,
           })
           toast({
             title: tOffline('queued'),
@@ -90,6 +91,7 @@ export function CreateExpenseForm({
               expenseFormValues,
               participantId,
               expenseId,
+              guessCategory: options?.guessCategory,
             })
           } catch (error) {
             // A refusal is the form's to show. A request that never arrived, or that a struggling

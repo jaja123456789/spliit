@@ -55,6 +55,7 @@ import {
 } from './expense-form-sections/split-section'
 import { SubmitBar } from './expense-form-sections/submit-bar'
 import { TitleField } from './expense-form-sections/title-field'
+import { useCategoryGuess } from './expense-form-sections/use-category-guess'
 import { useExpenseDraft } from './expense-form-sections/use-expense-draft'
 
 export function ExpenseForm({
@@ -75,7 +76,14 @@ export function ExpenseForm({
    * and items, dated today. Its receipts and its recurrence stay with the original.
    */
   template?: AppRouterOutput['groups']['expenses']['get']['expense']
-  onSubmit: (value: ExpenseFormValues, participantId?: string) => Promise<void>
+  onSubmit: (
+    value: ExpenseFormValues,
+    participantId?: string,
+    options?: {
+      /** Nobody chose the category and its guess has not come back: the server should guess. */
+      guessCategory?: boolean
+    },
+  ) => Promise<void>
   onDelete?: (participantId?: string) => Promise<void>
   runtimeFeatureFlags: RuntimeFeatureFlags
   /** The id a new expense will be saved under, so its preview divides cents as it will. */
@@ -273,6 +281,15 @@ export function ExpenseForm({
           recurrenceRule: RecurrenceRule.NONE,
         },
   })
+
+  const categoryGuess = useCategoryGuess(form, {
+    enabled: runtimeFeatureFlags.enableCategoryExtract,
+    // Renaming an expense being edited, or a copy, guesses again over the category it came with —
+    // but not over a payment's.
+    replaceableCategory:
+      source && !source.isReimbursement ? source.categoryId : null,
+  })
+  const { receiptApplied } = categoryGuess
   const { trigger, setValue, getValues, watch } = form // Destructure for convenience
 
   // Dynamic fields for multiple payers
@@ -477,7 +494,9 @@ export function ExpenseForm({
         ...currentValues, // Keep current values
         title: data.title || '',
         expenseDate: data.date ? new Date(data.date) : todayAsDateOnly(),
-        category: data.categoryId ? Number(data.categoryId) : undefined,
+        // General when the receipt named none: `undefined` left the form with no category at all,
+        // which nothing could guess over.
+        category: data.categoryId ? Number(data.categoryId) : 0,
         documents: data.documents || [],
         items: formItems, // This replaces useFieldArray automatically
         originalCurrency:
@@ -491,8 +510,9 @@ export function ExpenseForm({
       })
 
       setIsItemized(formItems.length > 0)
+      receiptApplied(data.title || '', Number(data.categoryId) || 0)
     },
-    [group.participants, form, conversionAvailable],
+    [group.participants, form, conversionAvailable, receiptApplied],
   )
 
   useEffect(() => {
@@ -787,7 +807,14 @@ export function ExpenseForm({
 
     // Only after a successful save: a draft that outlives its expense would haunt the next one.
     try {
-      await onSubmit(values, activeUserId ?? undefined)
+      await onSubmit(values, activeUserId ?? undefined, {
+        guessCategory:
+          runtimeFeatureFlags.enableCategoryExtract &&
+          categoryGuess.state.needsGuessAfterSave(
+            values.title,
+            Number(values.category),
+          ),
+      })
     } catch (error) {
       // The server refused it. Left to `handleSubmit`, the rejection went nowhere: the button
       // came back and nothing said why. What it refused is in the server's log; here, say so.
@@ -863,9 +890,7 @@ export function ExpenseForm({
                   form={form}
                   categories={categories}
                   sExpense={sExpense}
-                  enableCategoryExtract={
-                    runtimeFeatureFlags.enableCategoryExtract
-                  }
+                  categoryGuess={categoryGuess}
                 />
 
                 <AmountField

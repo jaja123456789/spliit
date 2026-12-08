@@ -67,12 +67,13 @@ export function EditExpenseForm({
         group={group}
         expense={expense}
         categories={categories}
-        onSubmit={async (expenseFormValues, participantId) => {
+        onSubmit={async (expenseFormValues, participantId, options) => {
           await updateExpenseMutateAsync({
             expenseId,
             groupId,
             expenseFormValues,
             participantId,
+            guessCategory: options?.guessCategory,
           })
           // The whole group: totals, Stats, Balances and Activity all moved with this expense.
           utils.groups.invalidate()

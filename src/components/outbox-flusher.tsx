@@ -57,6 +57,7 @@ export function OutboxFlusher() {
               expenseFormValues: item.values,
               participantId: item.participantId,
               expenseId: item.id,
+              guessCategory: item.guessCategory,
             })
             removeFromOutbox(item.id)
             added++

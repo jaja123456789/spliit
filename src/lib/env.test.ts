@@ -45,13 +45,24 @@ describe('env', () => {
     ).rejects.toThrow('GEMINI_API_KEY and OPENROUTER_API_KEY')
   })
 
-  it('keeps category extraction OpenRouter-only', async () => {
-    const { env } = await loadEnv({
+  it('guesses categories with either key on its own', async () => {
+    // Gemini answers first and OpenRouter when it cannot, so a setup with only one still works —
+    // including every setup from before Gemini was asked at all, which had only OpenRouter.
+    const openRouterOnly = await loadEnv({
       NEXT_PUBLIC_ENABLE_CATEGORY_EXTRACT: 'true',
       OPENROUTER_API_KEY: 'openrouter-key',
     })
+    expect(openRouterOnly.env.OPENROUTER_API_KEY).toBe('openrouter-key')
 
-    expect(env.OPENROUTER_API_KEY).toBe('openrouter-key')
+    const geminiOnly = await loadEnv({
+      NEXT_PUBLIC_ENABLE_CATEGORY_EXTRACT: 'true',
+      GEMINI_API_KEY: 'gemini-key',
+    })
+    expect(geminiOnly.env.GEMINI_CATEGORY_MODEL).toBe('gemini-3.5-flash-lite')
+
+    await expect(
+      loadEnv({ NEXT_PUBLIC_ENABLE_CATEGORY_EXTRACT: 'true' }),
+    ).rejects.toThrow('GEMINI_API_KEY or OPENROUTER_API_KEY')
   })
 
   it('rejects unsupported Gemini receipt models', async () => {
