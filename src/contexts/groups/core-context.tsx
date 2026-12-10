@@ -121,11 +121,14 @@ export function GroupsProvider({ children }: PropsWithChildren) {
     placeholderData: initialGroupsData,
   })
 
-  // Helper for optimistic cache update
+  // Helper for optimistic cache update. Before the list has loaded — the account check still out,
+  // on a slow connection — there is nothing in the cache yet, and the change used to be made to an
+  // empty list: opening a group then saved it as this device's only group, its stars and archive
+  // gone with the rest. The device's own stored list is what it changes then.
   const updateOptimistic = useCallback(
     (updater: (old: GroupsData) => GroupsData) => {
       queryClient.setQueryData<GroupsData>(queryKey, (old) => {
-        const newData = updater(old || initialGroupsData)
+        const newData = updater(old ?? loadFromLocalStorage())
         persistToLocalStorage(newData)
         return newData
       })
