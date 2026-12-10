@@ -122,13 +122,20 @@ test.describe('Group Cloud Sync', () => {
     await syncButton.click()
     await expect(page1.locator('svg.lucide-cloud').first()).toBeVisible()
 
-    // Star the group
+    // Star the group. The star shows before the account has it, so wait for the server to answer
+    // before this device goes away — closing it first could drop the request on the way.
     const starButton = page1.getByRole('button', { name: 'Add to favorites' })
     await expect(starButton).toBeVisible()
+    const starSaved = page1.waitForResponse(
+      (response) =>
+        response.url().includes('/api/trpc/sync.updateMetadata') &&
+        response.ok(),
+    )
     await starButton.click()
     await expect(
       page1.getByRole('button', { name: 'Remove from favorites' }),
     ).toBeVisible()
+    await starSaved
 
     await context1.close()
 
