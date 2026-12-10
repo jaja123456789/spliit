@@ -6,6 +6,7 @@ import { getGroupExpenseFacetsProcedure } from '@/trpc/routers/groups/expenses/f
 import { getGroupExpenseProcedure } from '@/trpc/routers/groups/expenses/get.procedure'
 import { listGroupExpensesProcedure } from '@/trpc/routers/groups/expenses/list.procedure'
 import { getGroupExpenseMonthTotalsProcedure } from '@/trpc/routers/groups/expenses/month-totals.procedure'
+import { moveGroupExpenseProcedure } from '@/trpc/routers/groups/expenses/move.procedure'
 import { restoreGroupExpenseProcedure } from '@/trpc/routers/groups/expenses/restore.procedure'
 import { getGroupExpenseShortcutsProcedure } from '@/trpc/routers/groups/expenses/shortcuts.procedure'
 import { getGroupExpensesSummaryProcedure } from '@/trpc/routers/groups/expenses/summary.procedure'
@@ -22,5 +23,6 @@ export const groupExpensesRouter = createTRPCRouter({
   update: updateGroupExpenseProcedure,
   delete: deleteGroupExpenseProcedure,
   restore: restoreGroupExpenseProcedure,
+  move: moveGroupExpenseProcedure,
   comments: expenseCommentsRouter,
 })

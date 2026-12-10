@@ -28,7 +28,11 @@ function useTask(groupId: string) {
   const tPayment = useTranslations('Payment')
   const rest = pathname.replace(/^\/groups\/[^/]+\/?/, '')
   if (rest === 'expenses/create')
-    return { title: t('newExpense'), close: `/groups/${groupId}/expenses` }
+    return {
+      // Moving one here from another group: it is not a new expense.
+      title: searchParams.get('moveFrom') ? t('moveExpense') : t('newExpense'),
+      close: `/groups/${groupId}/expenses`,
+    }
   if (/^expenses\/[^/]+\/edit$/.test(rest))
     return { title: t('editExpense'), close: `/groups/${groupId}/expenses` }
   if (rest === 'payments/create')

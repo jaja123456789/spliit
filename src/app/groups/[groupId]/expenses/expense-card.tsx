@@ -10,6 +10,7 @@ import {
   ExpenseRowSheet,
   useLongPress,
 } from '@/app/groups/[groupId]/expenses/expense-row-actions'
+import { MoveExpenseDialog } from '@/app/groups/[groupId]/expenses/move/move-expense-dialog'
 import { Money } from '@/components/money'
 import { ProfileAvatar } from '@/components/profile-avatar'
 import { Locale } from '@/i18n/request'
@@ -203,6 +204,8 @@ export function ExpenseCard({
   const tCard = useTranslations('ExpenseCard')
   const activeUserId = useActiveUser(groupId)
   const [sheetOpen, setSheetOpen] = useState(false)
+  // Its own state, not the sheet's: the sheet is gone by the time the choice of group shows.
+  const [moving, setMoving] = useState(false)
   const longPress = useLongPress(() => setSheetOpen(true))
   const isPayment = expense.isReimbursement
   const paymentNote = usePaymentNote(expense)
@@ -415,6 +418,16 @@ export function ExpenseCard({
         <ExpenseRowSheet
           open
           onOpenChange={setSheetOpen}
+          onMove={() => setMoving(true)}
+          groupId={groupId}
+          expenseId={expense.id}
+          title={expense.title}
+        />
+      )}
+      {moving && (
+        <MoveExpenseDialog
+          open
+          onOpenChange={setMoving}
           groupId={groupId}
           expenseId={expense.id}
           title={expense.title}

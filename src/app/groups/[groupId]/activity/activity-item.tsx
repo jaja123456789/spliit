@@ -40,12 +40,15 @@ function useSummary(
     title: expense,
     occurrences,
     restored,
+    movedTo,
+    movedFrom,
   } = decodeActivityData(activity.data)
 
   const tr = (key: string) =>
     t.rich(key, {
       expense,
       participant,
+      group: (movedTo ?? movedFrom)?.name ?? '',
       count: occurrences ?? 1,
       em: (chunks) => <em>&ldquo;{chunks}&rdquo;</em>,
       strong: (chunks) => <strong>{chunks}</strong>,
@@ -80,6 +83,13 @@ function useSummary(
     return <>{tr('recurringCreated')}</>
   } else if (activity.activityType == ActivityType.CREATE_EXPENSE && restored) {
     return <>{tr('expenseRestored')}</>
+  } else if (
+    activity.activityType == ActivityType.CREATE_EXPENSE &&
+    movedFrom
+  ) {
+    return <>{tr('expenseMovedIn')}</>
+  } else if (activity.activityType == ActivityType.DELETE_EXPENSE && movedTo) {
+    return <>{tr('expenseMovedOut')}</>
   } else if (activity.activityType == ActivityType.CREATE_EXPENSE) {
     return <>{tr('expenseCreated')}</>
   } else if (activity.activityType == ActivityType.UPDATE_EXPENSE) {
@@ -93,12 +103,13 @@ function useSummary(
 
 /** A payment's own line, rather than "Expense "Payment" created": only when one is first recorded. */
 function isPaymentRecorded(activity: Activity) {
-  const { occurrences, restored } = decodeActivityData(activity.data)
+  const { occurrences, restored, movedFrom } = decodeActivityData(activity.data)
   return (
     !!activity.expense?.isReimbursement &&
     activity.activityType == ActivityType.CREATE_EXPENSE &&
     occurrences === undefined &&
-    !restored
+    !restored &&
+    !movedFrom
   )
 }
 
@@ -123,12 +134,12 @@ export function ActivityItem({
 
   const expenseExists = activity.expense !== undefined
   const summary = useSummary(activity, participant?.name, participants)
-  const { changes, deleted, comment, occurrences } = decodeActivityData(
-    activity.data,
-  )
+  const { changes, deleted, comment, occurrences, movedTo } =
+    decodeActivityData(activity.data)
   const isDeletion = activity.activityType === ActivityType.DELETE_EXPENSE
-  // A deletion that kept a copy of the expense, which is not back yet.
-  const restorable = isDeletion && !!deleted && !expenseExists
+  // A deletion that kept a copy of the expense, which is not back yet. Not a move: that expense
+  // is still there, in the other group.
+  const restorable = isDeletion && !!deleted && !expenseExists && !movedTo
 
   // What the row is about, in money: the expense as it stands now or, for a deletion, as it stood
   // when it went. A comment and a change of settings are not about an amount.

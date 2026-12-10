@@ -24,10 +24,16 @@ export function useExpenseDraft({
   form,
   draftScope,
   prefilled,
+  disabled = false,
   onRestored,
 }: {
   form: UseFormReturn<ExpenseFormValues>
   draftScope: string
+  /**
+   * No draft at all, neither offered nor kept: a move. Kept, a half-done move came back later as a
+   * draft of a new expense — saving it made a copy, and the original stayed where it was.
+   */
+  disabled?: boolean
   /**
    * The form opened already filled in — from a receipt, or as a copy of another expense. That is a
    * more specific intent than a leftover draft, so no draft is offered over it.
@@ -55,14 +61,14 @@ export function useExpenseDraft({
   // immediately overwrites what is stored — which is right, that is a new expense — but must not
   // take away the thing still being offered on screen.
   useEffect(() => {
-    if (prefilled) return
+    if (prefilled || disabled) return
     if (pristineValuesRef.current === null) {
       pristineValuesRef.current = form.getValues()
     }
     const draft = readExpenseDraft(draftScope)
     if (!draft) return
     setPendingDraft(draft)
-  }, [draftScope, prefilled, form])
+  }, [draftScope, prefilled, disabled, form])
 
   const restoreDraft = () => {
     if (!pendingDraft) return
@@ -86,7 +92,7 @@ export function useExpenseDraft({
   // Keep the draft alive while its form is on screen — see `touchExpenseDraft`. Only while
   // visible: a backgrounded tab is someone who has left, and their two minutes should be running.
   useEffect(() => {
-    if (prefilled) return
+    if (prefilled || disabled) return
     const touch = () => {
       if (document.visibilityState === 'visible') touchExpenseDraft(draftScope)
     }
@@ -96,7 +102,7 @@ export function useExpenseDraft({
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', touch)
     }
-  }, [draftScope, prefilled])
+  }, [draftScope, prefilled, disabled])
 
   // Deciding when a draft is worth keeping is fiddlier than it looks. `formState.isDirty` is
   // useless — the amount round-trips through a string, so the form reports itself dirty on mount
@@ -110,6 +116,7 @@ export function useExpenseDraft({
   const initialValuesRef = useRef<string | null>(null)
   const savedThisMountRef = useRef(false)
   useEffect(() => {
+    if (disabled) return
     if (initialValuesRef.current === null) {
       initialValuesRef.current = fingerprintValues(form.getValues())
     }
@@ -133,11 +140,12 @@ export function useExpenseDraft({
       saveExpenseDraft(draftScope, values as ExpenseFormValues)
     })
     return () => subscription.unsubscribe()
-  }, [form, draftScope])
+  }, [form, draftScope, disabled])
 
   // Catches the cases a draft cannot: closing the tab, reloading, typing a new URL. In-app
   // navigation does not fire this, which is precisely why the draft exists.
   useEffect(() => {
+    if (disabled) return
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!readExpenseDraft(draftScope)) return
       event.preventDefault()
@@ -145,7 +153,7 @@ export function useExpenseDraft({
     }
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [draftScope])
+  }, [draftScope, disabled])
 
   return { pendingDraft, restoreDraft, discardDraft }
 }

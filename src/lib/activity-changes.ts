@@ -62,6 +62,9 @@ export type DeletedExpenseSnapshot = {
   } | null
 }
 
+/** The other group an expense was moved to or from, named as it was called at the time. */
+export type MovedBetween = { groupId: string; name: string }
+
 type ActivityData = {
   title: string
   changes: ActivityChange[]
@@ -73,6 +76,10 @@ type ActivityData = {
   restored?: true
   /** Set on a comment: what was said. */
   comment?: string
+  /** Set on the deletion a move records in the group it left. Not restorable: it lives on there. */
+  movedTo?: MovedBetween
+  /** Set on the creation a move records in the group it arrived in. */
+  movedFrom?: MovedBetween
 }
 
 export function encodeActivityData(
@@ -113,12 +120,35 @@ export function encodeRecurringActivityData(
 
 export function encodeDeletedActivityData(
   snapshot: DeletedExpenseSnapshot,
+  movedTo?: MovedBetween,
 ): string {
   return JSON.stringify({
     title: snapshot.title,
     changes: [],
     deleted: snapshot,
+    ...(movedTo ? { movedTo } : {}),
   } satisfies ActivityData)
+}
+
+/** The creation a move records in the group the expense arrived in. */
+export function encodeMovedInActivityData(
+  title: string,
+  movedFrom: MovedBetween,
+): string {
+  return JSON.stringify({
+    title,
+    changes: [],
+    movedFrom,
+  } satisfies ActivityData)
+}
+
+function isMovedBetween(value: unknown): value is MovedBetween {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as MovedBetween).groupId === 'string' &&
+    typeof (value as MovedBetween).name === 'string'
+  )
 }
 
 export function encodeCommentActivityData(
@@ -147,6 +177,8 @@ export function decodeActivityData(data: string | null | undefined): {
   deleted?: DeletedExpenseSnapshot
   restored?: true
   comment?: string
+  movedTo?: MovedBetween
+  movedFrom?: MovedBetween
 } {
   if (!data) return { title: '', changes: [] }
   if (!data.startsWith('{')) return { title: data, changes: [] }
@@ -167,6 +199,10 @@ export function decodeActivityData(data: string | null | undefined): {
       ...(parsed.restored === true ? { restored: true as const } : {}),
       ...(typeof parsed.comment === 'string'
         ? { comment: parsed.comment }
+        : {}),
+      ...(isMovedBetween(parsed.movedTo) ? { movedTo: parsed.movedTo } : {}),
+      ...(isMovedBetween(parsed.movedFrom)
+        ? { movedFrom: parsed.movedFrom }
         : {}),
     }
   } catch {

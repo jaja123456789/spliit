@@ -6,6 +6,7 @@ import {
   encodeActivityTitle,
   encodeCommentActivityData,
   encodeDeletedActivityData,
+  encodeMovedInActivityData,
   encodeRecurringActivityData,
   encodeRestoredActivityData,
 } from '@/lib/activity-changes'
@@ -16,6 +17,7 @@ import {
   expenseFiltersWhere,
   hasActiveFilters,
 } from '@/lib/expense-filters'
+import { matchParticipants } from '@/lib/match-participants'
 import { prisma } from '@/lib/prisma'
 import { ExpenseFormValues, GroupFormValues } from '@/lib/schemas'
 import { toStoredAmounts } from '@/lib/stored-amounts'
@@ -104,105 +106,20 @@ export async function createExpense(
       throw new InvalidInputError(`Invalid participant ID: ${participant}`)
   }
 
-  // Every set of parts adding up to the amount exactly, in whole minor units.
-  const stored = toStoredAmounts(expenseFormValues, groupCurrency)
-
-  const itemData =
-    expenseFormValues.items?.map((item, index) => ({
-      id: randomId(),
-      name: item.name,
-      price: stored.itemPrices[index],
-      participantIds: item.participantIds,
-    })) || []
-
   const expenseId = options?.expenseId ?? randomId()
-
-  const isCreateRecurrence =
-    expenseFormValues.recurrenceRule !== RecurrenceRule.NONE
-  const recurringExpenseLinkPayload = createPayloadForNewRecurringExpenseLink(
-    expenseFormValues.recurrenceRule as RecurrenceRule,
-    expenseFormValues.expenseDate,
-    groupId,
-  )
 
   let expense: Expense
   try {
-    expense = await prisma.$transaction(async (tx) => {
-      await logActivity(
-        groupId,
-        ActivityType.CREATE_EXPENSE,
-        {
-          participantId,
-          expenseId,
-          data: encodeActivityTitle(expenseFormValues.title),
-        },
+    expense = await prisma.$transaction((tx) =>
+      insertExpense(
         tx,
-      )
-      return tx.expense.create({
-        data: {
-          id: expenseId,
-          groupId,
-          expenseDate: expenseFormValues.expenseDate,
-          categoryId: expenseFormValues.category,
-          amount: stored.amount,
-          // Stored in minor units of the currency the expense was entered in.
-          originalAmount: expenseFormValues.originalAmount
-            ? amountAsMinorUnits(
-                Number(expenseFormValues.originalAmount),
-                getCurrency(expenseFormValues.originalCurrency),
-              )
-            : null,
-          originalCurrency: expenseFormValues.originalCurrency,
-          conversionRate: expenseFormValues.conversionRate,
-          title: expenseFormValues.title,
-          splitMode: expenseFormValues.splitMode,
-          // Every expense made from now on spreads the spare cents fairly; see `calculateShares`.
-          remainderRule: 2,
-          recurrenceRule: expenseFormValues.recurrenceRule,
-          recurringExpenseLink: {
-            ...(isCreateRecurrence
-              ? {
-                  create: recurringExpenseLinkPayload,
-                }
-              : {}),
-          },
-          paidBy: {
-            createMany: {
-              data: expenseFormValues.paidBy.map((pb, index) => ({
-                participantId: pb.participant,
-                amount: stored.paidBy[index],
-              })),
-            },
-          },
-          paidFor: {
-            createMany: {
-              data: expenseFormValues.paidFor.map((pf, index) => ({
-                participantId: pf.participant,
-                // Shares are stored as integers (cents if splitMode is BY_AMOUNT)
-                shares: stored.paidForShares[index],
-              })),
-            },
-          },
-          isReimbursement: expenseFormValues.isReimbursement,
-          items: {
-            createMany: {
-              data: itemData,
-            },
-          },
-          documents: {
-            createMany: {
-              data: expenseFormValues.documents.map((doc) => ({
-                id: randomId(),
-                url: doc.url,
-                width: doc.width,
-                height: doc.height,
-              })),
-            },
-          },
-          notes: expenseFormValues.notes,
-        },
-      })
-    })
+        group,
+        expenseId,
+        expenseFormValues,
+        participantId,
+        encodeActivityTitle(expenseFormValues.title),
+      ),
+    )
   } catch (error) {
     // The same id arriving twice at once — two tabs flushing one outbox. The other one won.
     if (
@@ -234,6 +151,111 @@ export async function createExpense(
   ).catch(console.error)
 
   return expense
+}
+
+/**
+ * Writes a new expense and the activity line that records it, inside the caller's transaction. The
+ * caller has checked who it names. Shared by creating an expense and moving one in from another
+ * group, which records its line differently.
+ */
+async function insertExpense(
+  tx: Prisma.TransactionClient,
+  group: { id: string; currency: string; currencyCode: string | null },
+  expenseId: string,
+  expenseFormValues: ExpenseFormValues,
+  participantId: string | undefined,
+  activityData: string,
+) {
+  const groupId = group.id
+  // Every set of parts adding up to the amount exactly, in whole minor units.
+  const stored = toStoredAmounts(expenseFormValues, getCurrencyFromGroup(group))
+
+  const itemData =
+    expenseFormValues.items?.map((item, index) => ({
+      id: randomId(),
+      name: item.name,
+      price: stored.itemPrices[index],
+      participantIds: item.participantIds,
+    })) || []
+
+  const isCreateRecurrence =
+    expenseFormValues.recurrenceRule !== RecurrenceRule.NONE
+  const recurringExpenseLinkPayload = createPayloadForNewRecurringExpenseLink(
+    expenseFormValues.recurrenceRule as RecurrenceRule,
+    expenseFormValues.expenseDate,
+    groupId,
+  )
+
+  await logActivity(
+    groupId,
+    ActivityType.CREATE_EXPENSE,
+    { participantId, expenseId, data: activityData },
+    tx,
+  )
+  return tx.expense.create({
+    data: {
+      id: expenseId,
+      groupId,
+      expenseDate: expenseFormValues.expenseDate,
+      categoryId: expenseFormValues.category,
+      amount: stored.amount,
+      // Stored in minor units of the currency the expense was entered in.
+      originalAmount: expenseFormValues.originalAmount
+        ? amountAsMinorUnits(
+            Number(expenseFormValues.originalAmount),
+            getCurrency(expenseFormValues.originalCurrency),
+          )
+        : null,
+      originalCurrency: expenseFormValues.originalCurrency,
+      conversionRate: expenseFormValues.conversionRate,
+      title: expenseFormValues.title,
+      splitMode: expenseFormValues.splitMode,
+      // Every expense made from now on spreads the spare cents fairly; see `calculateShares`.
+      remainderRule: 2,
+      recurrenceRule: expenseFormValues.recurrenceRule,
+      recurringExpenseLink: {
+        ...(isCreateRecurrence
+          ? {
+              create: recurringExpenseLinkPayload,
+            }
+          : {}),
+      },
+      paidBy: {
+        createMany: {
+          data: expenseFormValues.paidBy.map((pb, index) => ({
+            participantId: pb.participant,
+            amount: stored.paidBy[index],
+          })),
+        },
+      },
+      paidFor: {
+        createMany: {
+          data: expenseFormValues.paidFor.map((pf, index) => ({
+            participantId: pf.participant,
+            // Shares are stored as integers (cents if splitMode is BY_AMOUNT)
+            shares: stored.paidForShares[index],
+          })),
+        },
+      },
+      isReimbursement: expenseFormValues.isReimbursement,
+      items: {
+        createMany: {
+          data: itemData,
+        },
+      },
+      documents: {
+        createMany: {
+          data: expenseFormValues.documents.map((doc) => ({
+            id: randomId(),
+            url: doc.url,
+            width: doc.width,
+            height: doc.height,
+          })),
+        },
+      },
+      notes: expenseFormValues.notes,
+    },
+  })
 }
 
 function snapshotOf(
@@ -323,9 +345,164 @@ export async function deleteExpense(
 }
 
 export class RestoreExpenseError extends Error {
-  constructor(readonly reason: 'notFound' | 'noSnapshot' | 'participantGone') {
+  constructor(
+    readonly reason: 'notFound' | 'noSnapshot' | 'participantGone' | 'moved',
+  ) {
     super(`Cannot restore expense: ${reason}`)
   }
+}
+
+/**
+ * Moves an expense to another group: it is written there from `expenseFormValues` — the form the
+ * move opened, with the people matched by name and the amounts in the other group's terms — and
+ * leaves this one, all in one transaction, so it is never in both groups or in neither. Its
+ * comments go with it, their authors matched by name too (unmatched, they read as "someone"). Each
+ * group's activity says where it went or came from, and the entry it leaves behind cannot be
+ * restored: the expense lives on in the other group.
+ *
+ * Moving with the same `newExpenseId` again — a second tap, a retry — answers with the expense the
+ * first one made.
+ */
+export async function moveExpense({
+  fromGroupId,
+  expenseId,
+  toGroupId,
+  newExpenseId,
+  expenseFormValues,
+  participantId,
+  fromParticipantId,
+}: {
+  fromGroupId: string
+  expenseId: string
+  toGroupId: string
+  newExpenseId: string
+  expenseFormValues: ExpenseFormValues
+  /** Who is moving it, in the group it goes to. */
+  participantId?: string
+  /** Who is moving it, in the group it leaves. */
+  fromParticipantId?: string
+}): Promise<Expense> {
+  if (fromGroupId === toGroupId)
+    throw new InvalidInputError('An expense cannot move to its own group')
+  const [fromGroup, toGroup] = await Promise.all([
+    getGroup(fromGroupId),
+    getGroup(toGroupId),
+  ])
+  if (!fromGroup)
+    throw new InvalidInputError(`Invalid group ID: ${fromGroupId}`)
+  if (!toGroup) throw new InvalidInputError(`Invalid group ID: ${toGroupId}`)
+
+  const madeAlready = async () => {
+    const existing = await prisma.expense.findUnique({
+      where: { id: newExpenseId },
+    })
+    if (existing && existing.groupId !== toGroupId)
+      throw new InvalidInputError(`Expense ID already in use: ${newExpenseId}`)
+    return existing
+  }
+  const existing = await madeAlready()
+  if (existing) return existing
+
+  const source = await getExpense(fromGroupId, expenseId)
+  if (!source) throw new InvalidInputError(`Invalid expense ID: ${expenseId}`)
+
+  // Everyone it names is in the group it goes to — the people on item lines too, which a create
+  // takes on trust from its own form.
+  const there = new Set(toGroup.participants.map(({ id }) => id))
+  for (const id of [
+    ...expenseFormValues.paidBy.map(({ participant }) => participant),
+    ...expenseFormValues.paidFor.map(({ participant }) => participant),
+    ...expenseFormValues.items.flatMap(({ participantIds }) => participantIds),
+  ]) {
+    if (!there.has(id))
+      throw new InvalidInputError(`Invalid participant ID: ${id}`)
+  }
+  const actingThere =
+    participantId && there.has(participantId) ? participantId : undefined
+  const actingHere =
+    fromParticipantId &&
+    fromGroup.participants.some(({ id }) => id === fromParticipantId)
+      ? fromParticipantId
+      : undefined
+  const authors = matchParticipants(
+    fromGroup.participants,
+    toGroup.participants,
+  )
+
+  let moved: Expense
+  try {
+    moved = await prisma.$transaction(async (tx) => {
+      const created = await insertExpense(
+        tx,
+        toGroup,
+        newExpenseId,
+        expenseFormValues,
+        actingThere,
+        encodeMovedInActivityData(expenseFormValues.title, {
+          groupId: fromGroup.id,
+          name: fromGroup.name,
+        }),
+      )
+      if (source.comments.length > 0) {
+        // Copies under new ids: the entry left behind keeps the originals, as any deletion does.
+        await tx.expenseComment.createMany({
+          data: source.comments.map((comment) => ({
+            id: randomId(),
+            expenseId: newExpenseId,
+            participantId: comment.participantId
+              ? authors.get(comment.participantId) ?? null
+              : null,
+            text: comment.text,
+            createdAt: comment.createdAt,
+          })),
+        })
+      }
+      await logActivity(
+        fromGroupId,
+        ActivityType.DELETE_EXPENSE,
+        {
+          participantId: actingHere,
+          expenseId,
+          data: encodeDeletedActivityData(snapshotOf(source), {
+            groupId: toGroup.id,
+            name: toGroup.name,
+          }),
+        },
+        tx,
+      )
+      // Gone in the meantime — moved or deleted on another phone: then nothing moves.
+      const { count } = await tx.expense.deleteMany({
+        where: { id: expenseId, groupId: fromGroupId },
+      })
+      if (count !== 1)
+        throw new InvalidInputError(`Invalid expense ID: ${expenseId}`)
+      return created
+    })
+  } catch (error) {
+    // The same move arriving twice at once. The other one won.
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      const winner = await madeAlready()
+      if (winner) return winner
+    }
+    throw error
+  }
+
+  const toCurrency = getCurrencyFromGroup(toGroup)
+  sendPushNotificationToGroup(
+    toGroupId,
+    `New expense in ${toGroup.name}`,
+    `${expenseFormValues.title} - ${formatAmountAsDecimal(
+      moved.amount,
+      toCurrency,
+    )} ${toCurrency.code}`,
+    `/groups/${toGroupId}/expenses/${moved.id}/edit`,
+    actingThere,
+  ).catch(console.error)
+
+  return moved
 }
 
 /**
@@ -347,7 +524,9 @@ export async function restoreExpense(
   })
   if (!activity || activity.activityType !== ActivityType.DELETE_EXPENSE)
     throw new RestoreExpenseError('notFound')
-  const { deleted: snapshot } = decodeActivityData(activity.data)
+  const { deleted: snapshot, movedTo } = decodeActivityData(activity.data)
+  // It was moved, not deleted: it is still there, in the other group.
+  if (movedTo) throw new RestoreExpenseError('moved')
   if (!snapshot) throw new RestoreExpenseError('noSnapshot')
 
   const participants = await prisma.participant.findMany({

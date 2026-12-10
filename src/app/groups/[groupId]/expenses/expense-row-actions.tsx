@@ -9,14 +9,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useActiveUser } from '@/lib/hooks'
-import { Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import {
+  ArrowRightLeft,
+  Copy,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+} from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/navigation'
-import { PointerEvent, useRef } from 'react'
+import { PointerEvent, useRef, useState } from 'react'
+import { MoveExpenseDialog } from './move/move-expense-dialog'
 
 type Target = { groupId: string; expenseId: string; title: string }
 
-/** Edit, duplicate, delete — the same three wherever an expense's actions are offered. */
+/** Edit, duplicate, move, delete — the same wherever an expense's actions are offered. */
 function useExpenseActions({ groupId, expenseId, title }: Target) {
   const router = useRouter()
   const activeUser = useActiveUser(groupId)
@@ -39,48 +46,73 @@ function useExpenseActions({ groupId, expenseId, title }: Target) {
 /** The row's "⋯" on screens wide enough to have room for it. */
 export function ExpenseRowMenu(target: Target) {
   const t = useTranslations('ExpenseCard.Actions')
+  const tMove = useTranslations('MoveExpense')
   const actions = useExpenseActions(target)
+  const [moving, setMoving] = useState(false)
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 rounded-full text-subtle-foreground hover:text-foreground"
-          aria-label={t('label', { title: target.title })}
-          data-testid={`expense-actions-${target.expenseId}`}
-        >
-          <MoreHorizontal className="w-4 h-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={actions.edit}>
-          <Pencil className="w-4 h-4 mr-2" />
-          {t('edit')}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={actions.duplicate}>
-          <Copy className="w-4 h-4 mr-2" />
-          {t('duplicate')}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={actions.remove}
-          className="text-destructive focus:text-destructive"
-        >
-          <Trash2 className="w-4 h-4 mr-2" />
-          {t('delete')}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 rounded-full text-subtle-foreground hover:text-foreground"
+            aria-label={t('label', { title: target.title })}
+            data-testid={`expense-actions-${target.expenseId}`}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={actions.edit}>
+            <Pencil className="w-4 h-4 mr-2" />
+            {t('edit')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={actions.duplicate}>
+            <Copy className="w-4 h-4 mr-2" />
+            {t('duplicate')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setMoving(true)}>
+            <ArrowRightLeft className="w-4 h-4 mr-2" />
+            {tMove('action')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={actions.remove}
+            className="text-destructive focus:text-destructive"
+          >
+            <Trash2 className="w-4 h-4 mr-2" />
+            {t('delete')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <MoveExpenseDialog
+        open={moving}
+        onOpenChange={setMoving}
+        groupId={target.groupId}
+        expenseId={target.expenseId}
+        title={target.title}
+      />
+    </>
   )
 }
 
-/** The same actions as a sheet, for a long press on a phone. */
+/**
+ * The same actions as a sheet, for a long press on a phone. The sheet closes as the choice of
+ * group opens, and whoever shows the sheet may take it away as it closes: so the choice of group is
+ * theirs to show, on `onMove`, not the sheet's.
+ */
 export function ExpenseRowSheet({
   open,
   onOpenChange,
+  onMove,
   ...target
-}: Target & { open: boolean; onOpenChange: (open: boolean) => void }) {
+}: Target & {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onMove: () => void
+}) {
   const t = useTranslations('ExpenseCard.Actions')
+  const tMove = useTranslations('MoveExpense')
   const actions = useExpenseActions(target)
   const run = (action: () => unknown) => () => {
     onOpenChange(false)
@@ -96,6 +128,11 @@ export function ExpenseRowSheet({
           {[
             { label: t('edit'), Icon: Pencil, action: actions.edit },
             { label: t('duplicate'), Icon: Copy, action: actions.duplicate },
+            {
+              label: tMove('action'),
+              Icon: ArrowRightLeft,
+              action: onMove,
+            },
             {
               label: t('delete'),
               Icon: Trash2,

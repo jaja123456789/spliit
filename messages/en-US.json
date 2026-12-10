@@ -11,6 +11,7 @@
   },
   "GroupBar": {
     "newExpense": "New expense",
+    "moveExpense": "Move expense",
     "editExpense": "Edit expense",
     "close": "Close"
   },
@@ -638,6 +639,8 @@
     "expenseUpdated": "<strong>{participant}</strong> edited <em>{expense}</em>.",
     "expenseDeleted": "<strong>{participant}</strong> deleted <em>{expense}</em>.",
     "expenseRestored": "<strong>{participant}</strong> restored <em>{expense}</em>.",
+    "expenseMovedIn": "<strong>{participant}</strong> moved <em>{expense}</em> here from {group}.",
+    "expenseMovedOut": "<strong>{participant}</strong> moved <em>{expense}</em> to {group}.",
     "expenseCommented": "<strong>{participant}</strong> commented on <em>{expense}</em>.",
     "paymentRecorded": "<strong>{payer}</strong> paid <strong>{recipient}</strong>.",
     "restore": "Restore",
@@ -988,5 +991,29 @@
     "count": "{count, plural, one {# comment} other {# comments}}",
     "postFailed": "The comment could not be posted. Try again.",
     "deleteFailed": "The comment could not be deleted."
+  },
+  "MoveExpense": {
+    "action": "Move to another group",
+    "title": "Move to another group",
+    "description": "Which group does “{title}” belong in? It opens there for you to check before it moves.",
+    "noGroups": "There is no other group on this device. Open the other group here first.",
+    "archived": "Archived",
+    "offline": "Moving needs a connection.",
+    "submit": "Move",
+    "moving": "Moving…",
+    "noticeTitle": "Moving “{title}” from {group}",
+    "noticeCheck": "Check it, then press Move. It will leave {group}.",
+    "leftOut": "Not in {group}, so left out: {names}.",
+    "added": "In {group} but not in {from}, so they share it, as in a new expense: {names}.",
+    "payerFallback": "Paid by someone who is not in {group}: {name} is down as paying instead.",
+    "splitReset": "Its exact split cannot be kept without them, so it is split evenly.",
+    "conversion": "Entered in {from}: converted to {to} at the rate of {date}.",
+    "conversionKept": "Entered in {from}: converted to {to} at the rate it was entered with.",
+    "conversionRate": "(1 {from} = {rate} {to})",
+    "blocked": "{group} uses its own currency symbol, so this expense cannot be converted to it.",
+    "recurring": "It repeats: the next ones will be added in {group}.",
+    "moved": "Moved to {group}",
+    "gone": "This expense is not there any more: it was moved or deleted.",
+    "back": "Back"
   }
 }

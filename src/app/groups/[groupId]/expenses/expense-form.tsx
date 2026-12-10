@@ -58,12 +58,16 @@ import { SubmitBar } from './expense-form-sections/submit-bar'
 import { TitleField } from './expense-form-sections/title-field'
 import { useCategoryGuess } from './expense-form-sections/use-category-guess'
 import { useExpenseDraft } from './expense-form-sections/use-expense-draft'
+import { MoveExpenseDialog } from './move/move-expense-dialog'
+import { MoveNotice } from './move/move-notice'
+import { MovedExpense } from './move/moved-expense-values'
 
 export function ExpenseForm({
   group,
   categories,
   expense,
   template,
+  moved,
   onSubmit,
   onDelete,
   runtimeFeatureFlags,
@@ -77,6 +81,11 @@ export function ExpenseForm({
    * and items, dated today. Its receipts and its recurrence stay with the original.
    */
   template?: AppRouterOutput['groups']['expenses']['get']['expense']
+  /**
+   * An expense coming here from another group: the form opens filled in for this group, says what
+   * the move changed, and saving it moves it. See `movedExpenseValues`.
+   */
+  moved?: MovedExpense
   onSubmit: (
     value: ExpenseFormValues,
     participantId?: string,
@@ -126,8 +135,9 @@ export function ExpenseForm({
     !!initialRate &&
     !!source?.originalCurrency &&
     source.originalCurrency !== group.currencyCode
-  const initialCurrencyCode =
-    (isConvertedExpense ? source?.originalCurrency : group.currencyCode) ?? ''
+  const initialCurrencyCode = moved
+    ? moved.values.originalCurrency ?? ''
+    : (isConvertedExpense ? source?.originalCurrency : group.currencyCode) ?? ''
   const initialExpenseCurrency =
     conversionAvailable && initialCurrencyCode
       ? getCurrency(initialCurrencyCode, locale)
@@ -174,7 +184,9 @@ export function ExpenseForm({
   const form = useForm<ExpenseFormValues>({
     resolver: zodResolver(expenseFormSchema),
     mode: 'onChange',
-    defaultValues: source
+    defaultValues: moved
+      ? moved.values
+      : source
       ? {
           title: source.title,
           expenseDate: expense?.expenseDate ?? todayAsDateOnly(),
@@ -284,7 +296,8 @@ export function ExpenseForm({
   })
 
   const categoryGuess = useCategoryGuess(form, {
-    enabled: runtimeFeatureFlags.enableCategoryExtract,
+    // A moved expense keeps the category it had.
+    enabled: runtimeFeatureFlags.enableCategoryExtract && !moved,
     // Renaming an expense being edited, or a copy, guesses again over the category it came with —
     // but not over a payment's.
     replaceableCategory:
@@ -368,13 +381,14 @@ export function ExpenseForm({
   // between the amount and the split control on the screen people open to correct one number.
   // The draft-restore path still forces it open, because a restored draft may have values in there.
   const [showMoreOptions, setShowMoreOptions] = useState(false)
+  const [moveOpen, setMoveOpen] = useState(false)
 
   // A receipt import is a more specific intent than a leftover draft, so it wins: the effect below
   // reads `pendingReceiptData` and resets the whole form, and restoring a draft over the top would
   // undo the extraction the user just waited for.
   const importingReceipt =
     isCreate && searchParams.get('fromReceipt') === 'true'
-  const isCopy = isCreate && template !== undefined
+  const isCopy = isCreate && (template !== undefined || moved !== undefined)
   const draftScope = isCreate
     ? createDraftScope(group.id)
     : editDraftScope(expense.id)
@@ -383,7 +397,11 @@ export function ExpenseForm({
   const [manuallyEditedParticipants, setManuallyEditedParticipants] = useState<
     Set<string>
   >(() => {
-    if (source?.splitMode === 'BY_AMOUNT') {
+    // Amounts that came with the expense are as good as typed: kept, not spread out again.
+    if (
+      source?.splitMode === 'BY_AMOUNT' ||
+      moved?.values.splitMode === 'BY_AMOUNT'
+    ) {
       return new Set(group.participants.map((p) => p.id))
     }
     return new Set()
@@ -534,6 +552,7 @@ export function ExpenseForm({
     form,
     draftScope,
     prefilled: importingReceipt || isCopy,
+    disabled: moved !== undefined,
     onRestored: (draft) => {
       setShowMoreOptions(true)
       // A reset sets the values, not this state beside them. An itemised draft came back with its
@@ -810,6 +829,7 @@ export function ExpenseForm({
     try {
       await onSubmit(values, activeUserId ?? undefined, {
         guessCategory:
+          !moved &&
           runtimeFeatureFlags.enableCategoryExtract &&
           categoryGuess.state.needsGuessAfterSave(
             values.title,
@@ -835,6 +855,14 @@ export function ExpenseForm({
           {pendingDraft && (
             <DraftOffer onRestore={restoreDraft} onDiscard={discardDraft} />
           )}
+          {moved && (
+            <MoveNotice
+              moved={moved}
+              groupName={group.name}
+              date={expenseDate}
+              rate={conversionRequired ? effectiveRate || undefined : undefined}
+            />
+          )}
 
           <Card bleed>
             {/* Closed, the last thing in this card is the "More options" row — a ruled row that runs
@@ -851,22 +879,24 @@ export function ExpenseForm({
                 Here it is the first thing on an empty form, which is the only moment "start from
                 a receipt" is both true and free. Create only — there is nothing to start on an
                 expense that already exists — and quiet, because most expenses are not receipts. */}
-              {isCreate && runtimeFeatureFlags.enableReceiptExtract && (
-                <CreateFromReceiptButton
-                  onExtracted={applyReceiptData}
-                  trigger={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="-mt-1 -mb-3 h-11 w-full justify-center gap-2 text-sm font-normal text-muted-foreground hover:text-foreground sm:h-10"
-                      data-testid="scan-receipt-in-form"
-                    >
-                      <ScanLine className="h-4 w-4" />
-                      {tReceipt('scanEntry')}
-                    </Button>
-                  }
-                />
-              )}
+              {isCreate &&
+                !moved &&
+                runtimeFeatureFlags.enableReceiptExtract && (
+                  <CreateFromReceiptButton
+                    onExtracted={applyReceiptData}
+                    trigger={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="-mt-1 -mb-3 h-11 w-full justify-center gap-2 text-sm font-normal text-muted-foreground hover:text-foreground sm:h-10"
+                        data-testid="scan-receipt-in-form"
+                      >
+                        <ScanLine className="h-4 w-4" />
+                        {tReceipt('scanEntry')}
+                      </Button>
+                    }
+                  />
+                )}
               {/* Title over amount, each with the control that qualifies it in a tinted square to
                 its left, over a rule. The amount used to be a 48px figure centred on its own line
                 with the title centred under it — which is the concept's hero, and the concept's
@@ -1032,9 +1062,20 @@ export function ExpenseForm({
             onDelete={
               onDelete ? () => onDelete(activeUserId ?? undefined) : undefined
             }
+            onMove={expense ? () => setMoveOpen(true) : undefined}
+            move={moved ? { blocked: moved.summary.blocked } : undefined}
           />
         </form>
       </Form>
+      {expense && (
+        <MoveExpenseDialog
+          open={moveOpen}
+          onOpenChange={setMoveOpen}
+          groupId={group.id}
+          expenseId={expense.id}
+          title={expense.title}
+        />
+      )}
     </ShareIdentityContext.Provider>
   )
 }
