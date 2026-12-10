@@ -1,14 +1,11 @@
 'use client'
-import { useEnv } from '@/components/env-provider'
 import { Money } from '@/components/money'
 import { Button } from '@/components/ui/button'
 import { Currency } from '@/lib/currency'
 import { OutboxItem, clearOutboxError, removeFromOutbox } from '@/lib/outbox'
 import { amountAsMinorUnits } from '@/lib/utils'
-import { trpc } from '@/trpc/client'
 import { CloudOff } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useEffect } from 'react'
 import { useCurrentGroup } from '../current-group-context'
 
 /**
@@ -96,36 +93,4 @@ export function PendingExpenses({
       ))}
     </section>
   )
-}
-
-/**
- * While online, makes sure this group can be added to offline later: the service worker saves the
- * create screen and the code it loads, and the two things that screen waits for — the categories
- * and the shortcuts — are asked for here, so the worker has an answer saved for each.
- */
-export function useWarmOffline(groupId: string) {
-  const utils = trpc.useUtils()
-  const { NEXT_PUBLIC_BASE_PATH } = useEnv()
-
-  useEffect(() => {
-    if (!navigator.onLine || !('serviceWorker' in navigator)) return
-    // Once per group per session: saving the create screen means the server rendering it, which
-    // is not worth repeating on every visit to the list.
-    const key = `spliit-warmed-${groupId}`
-    try {
-      if (sessionStorage.getItem(key)) return
-      sessionStorage.setItem(key, '1')
-    } catch {
-      // No session storage: warm every time rather than never.
-    }
-    navigator.serviceWorker.ready.then(
-      (registration) =>
-        registration.active?.postMessage({
-          type: 'warm',
-          urls: [`${NEXT_PUBLIC_BASE_PATH}/groups/${groupId}/expenses/create`],
-        }),
-    )
-    utils.categories.list.prefetch()
-    utils.groups.expenses.shortcuts.prefetch({ groupId })
-  }, [groupId, utils, NEXT_PUBLIC_BASE_PATH])
 }

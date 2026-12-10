@@ -17,11 +17,14 @@ export function useGroupBalances(groupIds: string[]) {
   >([])
 
   // localStorage is not readable during render on the server, so the list is assembled after mount
-  // — and again whenever an answer arrives, from this device or from the account.
+  // — and again whenever an answer arrives, from this device or from the account. Sorted, so the
+  // question is the same whichever group was opened last: the service worker finds its saved answer
+  // offline by the question's exact address.
   useEffect(() => {
     const read = () =>
       setPairs(
-        groupIds
+        [...groupIds]
+          .sort()
           .map((groupId) => ({
             groupId,
             participantId: readActiveUser(groupId) ?? '',

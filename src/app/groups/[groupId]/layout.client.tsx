@@ -10,6 +10,7 @@ import { CurrentGroupProvider } from './current-group-context'
 import { GroupBarSummaryProvider } from './group-bar-summary'
 import { GroupHeader } from './group-header'
 import { SaveGroupLocally } from './save-recent-group'
+import { useWarmOffline } from './use-warm-offline'
 
 export function GroupLayoutClient({
   groupId,
@@ -17,6 +18,8 @@ export function GroupLayoutClient({
 }: PropsWithChildren<{ groupId: string }>) {
   const { data, isLoading } = trpc.groups.get.useQuery({ groupId })
   const t = useTranslations('Groups.NotFound')
+  // On every page of the group: someone may come in on any tab, from a link or a notification.
+  useWarmOffline(groupId)
 
   // On every page of the group, not only where the identity question is asked: Balances, a payment
   // and a comment all act as "you", and a removed participant cannot.

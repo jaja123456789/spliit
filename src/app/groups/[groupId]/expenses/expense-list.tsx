@@ -6,10 +6,7 @@ import {
   useExpenseListFilters,
 } from '@/app/groups/[groupId]/expenses/expense-filters-bar'
 import { ExpenseListTotal } from '@/app/groups/[groupId]/expenses/expense-list-total'
-import {
-  PendingExpenses,
-  useWarmOffline,
-} from '@/app/groups/[groupId]/expenses/pending-expenses'
+import { PendingExpenses } from '@/app/groups/[groupId]/expenses/pending-expenses'
 import { ShareButton } from '@/app/groups/[groupId]/share-button'
 import { Money } from '@/components/money'
 import { Button } from '@/components/ui/button'
@@ -171,7 +168,6 @@ const ExpenseListForSearch = ({
 
   const filtered = hasActiveFilters(filters)
   const pending = useOutbox(groupId)
-  useWarmOffline(groupId)
   const {
     data,
     isLoading: expensesAreLoading,

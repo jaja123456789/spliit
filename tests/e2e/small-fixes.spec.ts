@@ -65,7 +65,7 @@ test.describe('Smaller fixes', () => {
     }, groupId)
 
     await page.goto('/groups')
-    const card = page.locator(`a[href="/groups/${groupId}"]`).first()
+    const card = page.locator(`a[href="/groups/${groupId}/expenses"]`).first()
     await expect(card).toContainText('Current')
     await expect(card).not.toContainText('What it used to be')
   })

@@ -1,4 +1,5 @@
 'use client'
+import { useNavigate } from '@/components/offline-navigation'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   BarChart3,
@@ -9,7 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 
 type Props = {
   groupId: string
@@ -58,14 +59,14 @@ export function useGroupTabValue() {
 export function GroupTabs({ groupId }: Props) {
   const t = useTranslations()
   const value = useGroupTabValue()
-  const router = useRouter()
+  const navigate = useNavigate()
 
   return (
     <Tabs
       value={value}
       className="w-full min-w-0"
       onValueChange={(value) => {
-        router.push(`/groups/${groupId}/${value}`)
+        navigate(`/groups/${groupId}/${value}`)
       }}
     >
       {/* Underlined, in ink: a tab strip on the page rather than a grey pill around it, which

@@ -12,8 +12,7 @@ import { useTranslations } from 'next-intl'
 import { forwardRef, useEffect, useMemo } from 'react'
 import { useInView } from 'react-intersection-observer'
 import { useCurrentGroup } from '../current-group-context'
-
-const PAGE_SIZE = 20
+import { ACTIVITY_PAGE_SIZE } from '../use-warm-offline'
 
 const DATE_GROUPS = {
   TODAY: 'today',
@@ -94,7 +93,7 @@ export function ActivityList() {
     isLoading,
     fetchNextPage,
   } = trpc.groups.activities.list.useInfiniteQuery(
-    { groupId, limit: PAGE_SIZE },
+    { groupId, limit: ACTIVITY_PAGE_SIZE },
     { getNextPageParam: ({ nextCursor }) => nextCursor },
   )
   const { ref: loadingRef, inView } = useInView()

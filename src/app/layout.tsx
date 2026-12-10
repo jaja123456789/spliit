@@ -3,6 +3,7 @@ import { AppHeader } from '@/components/app-header'
 import { AuthProvider } from '@/components/auth-provider'
 import { EnvProvider } from '@/components/env-provider'
 import { OfflineBanner } from '@/components/offline-banner'
+import { OfflineNavigation } from '@/components/offline-navigation'
 import { OutboxFlusher } from '@/components/outbox-flusher'
 import { ProgressBar } from '@/components/progress-bar'
 import { ServiceWorkerRegistration } from '@/components/service-worker-registration'
@@ -131,6 +132,7 @@ function Content({ children }: { children: React.ReactNode }) {
           </div>
 
           <OutboxFlusher />
+          <OfflineNavigation />
           <Toaster />
         </GroupsProvider>
       </AuthProvider>

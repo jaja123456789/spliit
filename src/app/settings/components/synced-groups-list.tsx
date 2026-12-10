@@ -48,7 +48,7 @@ export function SyncedGroupsList() {
           >
             <div>
               <Link
-                href={`/groups/${syncedGroup.id}`}
+                href={`/groups/${syncedGroup.id}/expenses`}
                 className="font-medium hover:underline"
               >
                 {syncedGroup.name}

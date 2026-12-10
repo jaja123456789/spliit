@@ -2,17 +2,24 @@ import { randomId } from '@/lib/utils'
 import { expect, test } from '@playwright/test'
 import { navigateToGroup } from '../helpers'
 import { createExpenseViaAPI, createGroupViaAPI } from '../helpers/batch-api'
+import {
+  startCuttableProxy,
+  untilSavingSettles,
+} from '../helpers/cuttable-proxy'
 import { AMOUNT_INPUT } from '../helpers/expense'
 
 /**
  * A group opened online opens again without a network, and an expense added offline waits on the
  * device and is sent when the network comes back. The service worker is real here: it installs on
- * the first visit and serves from the next.
+ * the first visit and serves from the next. The network is really gone too — the app runs behind
+ * a proxy the test switches off, since `setOffline` alone left the worker reaching the server.
  */
 test('a group opened online works offline, and adds wait for the network', async ({
-  page,
-  context,
+  browser,
 }) => {
+  const proxy = await startCuttableProxy()
+  const context = await browser.newContext({ baseURL: proxy.url })
+  const page = await context.newPage()
   await page.goto('/groups')
   const groupId = await createGroupViaAPI(page, `Offline ${randomId(4)}`, [
     'Alice',
@@ -32,16 +39,20 @@ test('a group opened online works offline, and adds wait for the network', async
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
     .toBe(true)
   await expect(page.getByTestId('expense-title')).toHaveText('Before')
-  // The create screen is saved ahead of being opened.
+  // The create screen is saved ahead of being opened, a few seconds after the group opens.
   await expect
-    .poll(() =>
-      page.evaluate(async (id) => {
-        const cache = await caches.open('spliit-pages-v1')
-        return !!(await cache.match(`/groups/${id}/expenses/create`))
-      }, groupId),
+    .poll(
+      () =>
+        page.evaluate(async (id) => {
+          const cache = await caches.open('spliit-pages-v1')
+          return !!(await cache.match(`/groups/${id}/expenses/create`))
+        }, groupId),
+      { timeout: 20_000 },
     )
     .toBe(true)
 
+  await untilSavingSettles(page)
+  proxy.cut()
   await context.setOffline(true)
   await page.reload()
   await expect(page.getByTestId('offline-banner')).toBeVisible()
@@ -62,12 +73,15 @@ test('a group opened online works offline, and adds wait for the network', async
   await expect(pending).toContainText('$24.00')
 
   // Back online: sent, gone from the waiting list, and a row like any other.
+  proxy.restore()
   await context.setOffline(false)
   await expect(pending).toHaveCount(0)
   await expect(
     page.getByTestId('expense-title').filter({ hasText: 'Offline lunch' }),
   ).toBeVisible()
   await expect(page.getByTestId('expense-title')).toHaveCount(2)
+  await context.close()
+  await proxy.close()
 })
 
 /**
@@ -76,6 +90,10 @@ test('a group opened online works offline, and adds wait for the network', async
  * a server error is waited out rather than taken as a refusal.
  */
 test.describe('the outbox keeps trying', () => {
+  // These fail requests with `page.route`, which a page the service worker controls can slip past
+  // — the create then went through and nothing was left to retry. The outbox needs no worker.
+  test.use({ serviceWorkers: 'block' })
+
   async function openGroup(page: import('@playwright/test').Page) {
     await page.goto('/groups')
     const groupId = await createGroupViaAPI(page, `Retry ${randomId(4)}`, [

@@ -110,15 +110,23 @@ function RecentGroupList_({
   const t = useTranslations('Groups')
   const locale = useLocale()
   const { data: session } = useSession()
-  const { data, isLoading } = trpc.groups.list.useQuery({
-    groupIds: groups.map((group) => group.id),
+  // Asked about in one order, whatever the list's. Offline, the service worker answers from what it
+  // saved for this exact question, and opening a group moves it to the top of the list: asked in
+  // list order, the next question without a network was a new one, and the list never loaded.
+  const { data, isError, isPaused } = trpc.groups.list.useQuery({
+    groupIds: groups.map((group) => group.id).sort(),
   })
   // Above the early returns below: hooks cannot be called conditionally.
   const { balanceFor, balances, coveredCount, isPartial } = useGroupBalances(
     groups.map((group) => group.id),
   )
+  // No answer, and none on the way: offline with nothing saved for these groups (paused), or the
+  // server could not be reached (error). The names this device keeps are still the list — and each
+  // group opens offline if it was opened here before.
+  const details = data?.groups
+  const detailsUnavailable = !details && (isError || isPaused)
 
-  if (isLoading || !data) {
+  if (!details && !detailsUnavailable) {
     return (
       <GroupsPage
         isRefetching={isRefetching}
@@ -132,7 +140,7 @@ function RecentGroupList_({
     )
   }
 
-  if (data.groups.length === 0) {
+  if ((details ?? groups).length === 0) {
     return (
       <GroupsPage
         isRefetching={isRefetching}
@@ -168,13 +176,17 @@ function RecentGroupList_({
   // else deletes it, or the link was stale to begin with. Only render what the server actually
   // returned, so a deleted group stops advertising itself on every other device. The local entry
   // is left alone rather than pruned: a transient failure to load should not wipe the list.
-  const existingGroups = groups.filter((group) =>
-    data.groups.some((serverGroup) => serverGroup.id === group.id),
-  )
+  // Without details, every local entry stays, in the order they were last opened here.
+  const existingGroups = !details
+    ? groups
+    : groups.filter((group) =>
+        details.some((serverGroup) => serverGroup.id === group.id),
+      )
 
   const sortedGroups = [...existingGroups].sort((a, b) => {
-    const detailsA = data.groups.find((g) => g.id === a.id)
-    const detailsB = data.groups.find((g) => g.id === b.id)
+    if (!details) return 0
+    const detailsA = details.find((g) => g.id === a.id)
+    const detailsB = details.find((g) => g.id === b.id)
 
     const timeA = detailsA?.updatedAt
       ? new Date(detailsA.updatedAt).getTime()
@@ -195,7 +207,7 @@ function RecentGroupList_({
   // One figure per currency. These used to be summed into a single number and labelled with the
   // first group's currency, so euros and dollars came out as a total in neither.
   const owed = totalsByCurrency(
-    data.groups.flatMap((detail) => {
+    (details ?? []).flatMap((detail) => {
       const amount = balances.get(detail.id)
       return amount === undefined
         ? []
@@ -208,7 +220,8 @@ function RecentGroupList_({
       isRefetching={isRefetching}
       hasPendingReceipt={hasPendingReceipt}
     >
-      {coveredCount > 0 && (
+      {/* Each balance is in its group's currency, which comes with the details. */}
+      {coveredCount > 0 && details && (
         <div
           className="mb-4 rounded-lg border bg-card p-3"
           data-testid="overall-balance"
@@ -257,7 +270,8 @@ function RecentGroupList_({
           <h2 className="mb-2">{t('starred')}</h2>
           <GroupList
             groups={starredGroupInfo}
-            groupDetails={data.groups}
+            groupDetails={details}
+            detailsUnavailable={detailsUnavailable}
             balanceFor={balanceFor}
           />
         </>
@@ -268,7 +282,8 @@ function RecentGroupList_({
           <h2 className="mt-6 mb-2">{t('recent')}</h2>
           <GroupList
             groups={groupInfo}
-            groupDetails={data.groups}
+            groupDetails={details}
+            detailsUnavailable={detailsUnavailable}
             balanceFor={balanceFor}
           />
         </>
@@ -280,7 +295,8 @@ function RecentGroupList_({
           <div className="opacity-50">
             <GroupList
               groups={archivedGroupInfo}
-              groupDetails={data.groups}
+              groupDetails={details}
+              detailsUnavailable={detailsUnavailable}
               balanceFor={balanceFor}
             />
           </div>
@@ -293,10 +309,12 @@ function RecentGroupList_({
 function GroupList({
   groups,
   groupDetails,
+  detailsUnavailable,
   balanceFor,
 }: {
   groups: RecentGroups
   groupDetails?: AppRouterOutput['groups']['list']['groups']
+  detailsUnavailable: boolean
   balanceFor: (groupId: string) => number | undefined
 }) {
   return (
@@ -310,6 +328,7 @@ function GroupList({
             groupDetail={detail}
             balance={balanceFor(group.id)}
             currency={detail ? getCurrencyFromGroup(detail) : undefined}
+            detailsUnavailable={detailsUnavailable}
           />
         )
       })}

@@ -100,7 +100,10 @@ export const GroupHeader = () => {
           ) : (
             <>
               <h1 className="min-w-0 text-lg font-bold leading-tight">
-                <Link href={`/groups/${groupId}`} className="block truncate">
+                <Link
+                  href={`/groups/${groupId}/expenses`}
+                  className="block truncate"
+                >
                   {isLoading ? (
                     <Skeleton className="mt-1 mb-1 h-5 w-32" />
                   ) : (

@@ -2,6 +2,7 @@
 
 import { GROUP_TABS, useGroupTabValue } from '@/app/groups/[groupId]/group-tabs'
 import { useEnv } from '@/components/env-provider'
+import { useNavigate } from '@/components/offline-navigation'
 import {
   Drawer,
   DrawerContent,
@@ -20,7 +21,7 @@ import {
 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 
 /**
@@ -67,7 +68,7 @@ function useShowsTabBar() {
  */
 export function GroupTabBar({ groupId }: { groupId: string }) {
   const t = useTranslations()
-  const router = useRouter()
+  const navigate = useNavigate()
   const tabValue = useGroupTabValue()
   const [open, setOpen] = useState(false)
   const showsTabBar = useShowsTabBar()
@@ -87,7 +88,7 @@ export function GroupTabBar({ groupId }: { groupId: string }) {
             setOpen(true)
             return
           }
-          router.push(`/groups/${groupId}/${next}`)
+          navigate(`/groups/${groupId}/${next}`)
         }}
         // `sm:hidden` on the bar and `hidden sm:block` on the strip: display:none keeps the
         // inactive one out of the accessibility tree, so a `getByRole('tab')` — which every e2e

@@ -1,6 +1,7 @@
 'use client'
 
 import { GroupMark } from '@/components/group-mark'
+import { useNavigate } from '@/components/offline-navigation'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,7 +39,6 @@ import {
 import { useSession } from 'next-auth/react'
 import { useLocale, useTranslations } from 'next-intl'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 export function RecentGroupListCard({
@@ -46,13 +46,16 @@ export function RecentGroupListCard({
   groupDetail,
   balance,
   currency,
+  detailsUnavailable = false,
 }: {
   group: RecentGroup
   groupDetail?: AppRouterOutput['groups']['list']['groups'][number]
   balance?: number
   currency?: Currency
+  /** No details are coming (offline, nothing saved): leave the line out rather than a skeleton. */
+  detailsUnavailable?: boolean
 }) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const locale = useLocale()
   const toast = useToast()
   const t = useTranslations('Groups')
@@ -79,11 +82,13 @@ export function RecentGroupListCard({
 
   // A receipt shared from the OS lands on the group list, because the OS cannot know which group
   // it belongs to. Opening a group is the answer to that question, so carry the flag through.
+  // Straight to the expenses, not the group's own address: that one is a redirect on the server,
+  // and with no network the redirect is not there to follow.
   const openGroup = () => {
     const href = readPendingShareImage()
       ? `/groups/${group.id}/expenses?${FROM_SHARE_PARAM}=true`
-      : `/groups/${group.id}`
-    router.push(href)
+      : `/groups/${group.id}/expenses`
+    navigate(href)
   }
 
   const handleRemoveRecent = (event: React.MouseEvent) => {
@@ -146,7 +151,7 @@ export function RecentGroupListCard({
           <div className="w-full flex flex-col gap-1">
             <div className="text-base flex gap-2 justify-between">
               <Link
-                href={`/groups/${group.id}`}
+                href={`/groups/${group.id}/expenses`}
                 onClick={(event) => {
                   event.preventDefault()
                   openGroup()
@@ -302,7 +307,7 @@ export function RecentGroupListCard({
                     </span>
                   </div>
                 </div>
-              ) : (
+              ) : detailsUnavailable ? null : (
                 <div className="flex justify-between">
                   <Skeleton className="h-4 w-6 rounded-full" />
                   <Skeleton className="h-4 w-24 rounded-full" />

@@ -68,14 +68,64 @@ self.addEventListener('fetch', (event) => {
   } else if (path.startsWith('/api/trpc/')) {
     const procedure = path.slice('/api/trpc/'.length)
     if (CACHED_PROCEDURE.test(procedure)) {
-      event.respondWith(networkFirst(event, DATA_CACHE))
+      event.respondWith(networkFirst(event, DATA_CACHE, null, dataKey(url)))
     }
   } else if (request.mode === 'navigate' && !path.startsWith('/api/')) {
     // A full page load. Client-side navigations fetch RSC payloads instead, which are left alone:
     // when one fails offline, Next falls back to a full load of the same address, which lands here.
-    event.respondWith(networkFirst(event, PAGES_CACHE, offlinePage))
+    event.respondWith(
+      networkFirst(event, PAGES_CACHE, () => offlinePage(path, url)),
+    )
   }
 })
+
+/**
+ * One saved answer for one question, however it was worded. tRPC sends a query's input as
+ * superjson in the address: keys in the order the caller wrote them, and a field left `undefined`
+ * as `null` with a note in `meta`. The Stats tab and the expense list's total ask for the same
+ * figures, one with `month: undefined` and one without it — two addresses, so the answer saved for
+ * one was never found for the other. This drops the fields that are `undefined` and sorts the
+ * keys, so both come to the same address. Anything it cannot read is left as it was.
+ */
+function dataKey(url) {
+  const input = url.searchParams.get('input')
+  if (!input) return url.href
+  try {
+    const { json, meta } = JSON.parse(input)
+    const values = { ...((meta && meta.values) || {}) }
+    if (json && typeof json === 'object' && !Array.isArray(json)) {
+      for (const [path, annotation] of Object.entries(values)) {
+        // Top-level fields only: a nested path is written with dots, and is left alone.
+        if (
+          !path.includes('.') &&
+          Array.isArray(annotation) &&
+          annotation[0] === 'undefined'
+        ) {
+          delete json[path]
+          delete values[path]
+        }
+      }
+    }
+    const canonical = { json: sortKeys(json) }
+    if (Object.keys(values).length > 0)
+      canonical.meta = { ...meta, values: sortKeys(values) }
+    const key = new URL(url.href)
+    key.searchParams.set('input', JSON.stringify(canonical))
+    return key.href
+  } catch (error) {
+    return url.href
+  }
+}
+
+function sortKeys(value) {
+  if (Array.isArray(value)) return value.map(sortKeys)
+  if (value === null || typeof value !== 'object') return value
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sortKeys(value[key])]),
+  )
+}
 
 /** Content-hashed files never change under the same name, so a saved copy is always right. */
 async function cacheFirst(event, cacheName) {
@@ -114,18 +164,23 @@ async function staleWhileRevalidate(event, cacheName) {
 
 /**
  * The network's answer whenever there is one — the saved copy only when the request fails
- * outright. No timeout: on a slow connection a fresh answer late beats a stale one early.
+ * outright. No timeout: on a slow connection a fresh answer late beats a stale one early. `key`
+ * is the address it is saved under, when that is not the request's own (see `dataKey`).
  */
-async function networkFirst(event, cacheName, fallback) {
+async function networkFirst(event, cacheName, fallback, key = event.request) {
   const cache = await caches.open(cacheName)
   try {
     const response = await fetch(event.request)
     if (response.ok && !response.redirected && response.type === 'basic') {
-      event.waitUntil(save(cache, cacheName, event.request, response))
+      event.waitUntil(save(cache, cacheName, key, response))
     }
     return response
   } catch (error) {
-    const cached = await cache.match(event.request, { ignoreVary: true })
+    const cached =
+      (await cache.match(key, { ignoreVary: true })) ||
+      // Saved before `key` existed, under the request's own address.
+      (key !== event.request &&
+        (await cache.match(event.request, { ignoreVary: true })))
     if (cached) return cached
     if (fallback) return fallback()
     throw error
@@ -144,12 +199,47 @@ async function save(cache, cacheName, request, response) {
   }
 }
 
-function offlinePage() {
+/** A group's address with nothing after it: the server sends it on to the group's expenses. */
+const GROUP_ROOT = /^\/groups\/([^/]+)\/?$/
+/** Any page inside a group. */
+const IN_GROUP = /^\/groups\/([^/]+)(?:\/|$)/
+
+/**
+ * For a page with no saved copy. A group's own address — the one the group list, a notification
+ * or a shared link opens — is a redirect on the server, and a redirect is never saved, so it is
+ * sent on here to the group's saved expenses. Anything else gets a page saying so, with a way to
+ * what is saved: the group it belongs to, and the group list.
+ */
+async function offlinePage(path, url) {
+  const pages = await caches.open(PAGES_CACHE)
+  const groupId = (path.match(IN_GROUP) || [])[1]
+  const groupPage =
+    groupId && groupId !== 'create'
+      ? new URL(`${BASE}groups/${groupId}/expenses`, url).href
+      : null
+  const groupSaved = !!groupPage && !!(await pages.match(groupPage))
+  if (groupSaved && GROUP_ROOT.test(path)) {
+    return Response.redirect(groupPage, 302)
+  }
+  const listPage = new URL(`${BASE}groups`, url).href
+  const listSaved = !!(await pages.match(listPage))
+
+  let links = ''
+  if (groupSaved) {
+    links += `<p><a href="${groupPage}">This group</a> is saved on this device.</p>`
+  }
+  if (listSaved) {
+    links += `<p><a href="${listPage}">Your groups</a> open offline once they have been opened online.</p>`
+  }
+  if (!groupSaved && !listSaved) {
+    links += `<p><a href="${url.href}">Try again</a> once you are back online.</p>`
+  }
   return new Response(
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Spliit</title>` +
       `<style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#1b1f1e;background:#fbfaf9}a{color:#047857}</style></head>` +
       `<body><h1>You are offline</h1><p>This page has not been opened on this device yet, so there is nothing saved to show.</p>` +
-      `<p><a href="${BASE}groups">Your groups</a> may be — they open offline once they have been opened online.</p></body></html>`,
+      links +
+      `</body></html>`,
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   )
 }
@@ -166,9 +256,51 @@ self.addEventListener('message', (event) => {
   }
 })
 
+/**
+ * Chunks already read for the chunks they name, while this worker runs. A chunk's name is its
+ * content, so what it names never changes; saving the next group need not read them all again.
+ */
+const scannedChunks = new Set()
+
 async function warm(urls) {
   const pages = await caches.open(PAGES_CACHE)
   const statics = await caches.open(STATIC_CACHE)
+  const seen = new Set()
+  const later = []
+
+  /**
+   * Saves one file of the build, unless it is saved already, and notes the chunks it names. A
+   * screen's sheets, dialogs and menus come in chunks fetched the first time they open, named
+   * only inside the chunks that load them, as `"static/chunks/…"` — the More sheet among them,
+   * and one never opened online crashed the page when opened offline.
+   */
+  const saveAsset = async (asset) => {
+    try {
+      let response = await statics.match(asset)
+      if (!response) {
+        response = await fetch(asset)
+        if (!response.ok) return
+        await save(statics, STATIC_CACHE, asset, response)
+      } else if (scannedChunks.has(asset)) {
+        return
+      }
+      if (!new URL(asset).pathname.endsWith('.js')) return
+      const code = await response.text()
+      scannedChunks.add(asset)
+      for (const match of code.matchAll(
+        /static\/chunks\/[A-Za-z0-9_\-.~]+\.(?:js|css)/g,
+      )) {
+        const chunk = new URL(`${BASE}_next/${match[0]}`, self.location.origin)
+          .href
+        if (seen.has(chunk)) continue
+        seen.add(chunk)
+        later.push(chunk)
+      }
+    } catch (error) {
+      // Offline, or a file of an older build that is gone: nothing to save this time.
+    }
+  }
+
   for (const url of urls) {
     try {
       const page = new URL(url, self.location.origin)
@@ -177,21 +309,29 @@ async function warm(urls) {
       if (!response.ok || response.redirected) continue
       const html = await response.clone().text()
       await save(pages, PAGES_CACHE, page.href, response)
-      const assets = new Set(
-        Array.from(
-          html.matchAll(/(?:src|href)="([^"]*\/_next\/static\/[^"]+)"/g),
-          (match) => new URL(match[1].replace(/&amp;/g, '&'), page).href,
-        ),
-      )
-      for (const asset of assets) {
-        if (await statics.match(asset)) continue
-        const assetResponse = await fetch(asset)
-        if (assetResponse.ok)
-          await save(statics, STATIC_CACHE, asset, assetResponse)
+      // Every file of the build the page names: in its script and link tags, and in the data
+      // Next writes into the page for the client to load as it starts, which names some of the
+      // page's code only there. Always under the base path, however the page wrote it. Saved
+      // before the next page, so a page that is saved can also run.
+      const assets = []
+      for (const match of html.matchAll(
+        /\/_next\/static\/[A-Za-z0-9_\-.~%/@]+/g,
+      )) {
+        const asset = new URL(BASE + match[0].slice(1), page).href
+        if (seen.has(asset)) continue
+        seen.add(asset)
+        assets.push(asset)
       }
+      await Promise.all(assets.map(saveAsset))
     } catch (error) {
       // Offline or the page is gone: nothing to save this time.
     }
+  }
+  // Then the chunks those name, and the chunks those name, until there are no new ones. One at a
+  // time: nothing is waiting on these, and the screen in use, the phone and the server have better
+  // things to do with the bandwidth.
+  while (later.length > 0) {
+    await saveAsset(later.shift())
   }
 }
 
